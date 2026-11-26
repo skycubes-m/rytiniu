@@ -1,0 +1,13 @@
+name: Rytiniu
+version: '${version}'
+main: ru.rytiniu.RytiniuPlugin
+api-version: '26.1'
+description: Admin tools for custom server content
+commands:
+  skyb:
+    description: Opens the Rytiniu admin panel
+    usage: /skyb [help|reload]
+permissions:
+  rytiniu.admin:
+    description: Allows access to the Rytiniu admin panel and commands
+    default: op
