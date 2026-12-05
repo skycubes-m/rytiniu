@@ -15,7 +15,7 @@ import org.jetbrains.annotations.Nullable;
 public final class RytiniuPlugin extends JavaPlugin {
     public static final String ADMIN_PERMISSION = "rytiniu.admin";
     private static final List<String> ALL_SUBCOMMANDS = List.of(
-            "help", "reload", "cooldowns", "fate", "kits", "stats", "sound", "horn", "create", "boss", "errors"
+            "help", "reload", "cooldowns", "fate", "kits", "stats", "sound", "horn", "create", "errors"
     );
 
     private AdminMenu adminMenu;
@@ -28,13 +28,15 @@ public final class RytiniuPlugin extends JavaPlugin {
     private DonorKitMenu donorKitMenu;
     private ItemStatistics itemStatistics;
     private HornSoundManager hornSoundManager;
-    private BossManager bossManager;
-    private BossAnnouncer bossAnnouncer;
     private ErrorLogManager errorLogManager;
+    private MenuManager menuManager;
+    private NewYearManager newYearManager;
+    private AsyncConfigSaver asyncConfigSaver;
 
     @Override
     public void onEnable() {
         saveDefaultConfig();
+        asyncConfigSaver = new AsyncConfigSaver(this);
         cooldownManager = new CooldownManager();
         fateLinkManager = new FateLinkManager(this, cooldownManager);
         craftManager = new CraftManager(this);
@@ -45,9 +47,9 @@ public final class RytiniuPlugin extends JavaPlugin {
         gravityMace = new GravityMace(this);
         itemStatistics = new ItemStatistics(this);
         hornSoundManager = new HornSoundManager(this);
-        bossManager = new BossManager(this);
-        bossAnnouncer = new BossAnnouncer(this);
         errorLogManager = new ErrorLogManager(this);
+        menuManager = new MenuManager(this);
+        newYearManager = new NewYearManager(this);
 
         getServer().getPluginManager().registerEvents(adminMenu, this);
         getServer().getPluginManager().registerEvents(gravityMace, this);
@@ -62,14 +64,14 @@ public final class RytiniuPlugin extends JavaPlugin {
         getServer().getPluginManager().registerEvents(activeItemListener.getWorldEffects(), this);
         getServer().getPluginManager().registerEvents(new CombatItemListener(this), this);
         getServer().getPluginManager().registerEvents(itemStatistics, this);
-        getServer().getPluginManager().registerEvents(bossManager, this);
-        getServer().getPluginManager().registerEvents(bossAnnouncer, this);
         getServer().getPluginManager().registerEvents(errorLogManager, this);
+        getServer().getPluginManager().registerEvents(menuManager, this);
+        getServer().getPluginManager().registerEvents(newYearManager, this);
 
         craftManager.registerAll();
         fateLinkManager.startVisuals();
-        bossManager.start();
         itemStatistics.start();
+        newYearManager.start();
 
         PluginCommand command = getCommand("skyb");
         if (command == null) {
@@ -79,6 +81,24 @@ public final class RytiniuPlugin extends JavaPlugin {
         }
         command.setExecutor(this);
         command.setTabCompleter(this);
+
+        PluginCommand menuCommand = getCommand("menu");
+        if (menuCommand == null) {
+            getLogger().severe("Command 'menu' is missing from plugin.yml");
+            setEnabled(false);
+            return;
+        }
+        menuCommand.setExecutor(menuManager);
+        menuCommand.setTabCompleter(menuManager);
+
+        PluginCommand newYearCommand = getCommand("ny");
+        if (newYearCommand == null) {
+            getLogger().severe("Command 'ny' is missing from plugin.yml");
+            setEnabled(false);
+            return;
+        }
+        newYearCommand.setExecutor(newYearManager);
+        newYearCommand.setTabCompleter(newYearManager);
     }
 
     @Override
@@ -89,10 +109,10 @@ public final class RytiniuPlugin extends JavaPlugin {
             fateLinkManager.clearAll();
         }
         if (activeItemListener != null) activeItemListener.getWorldEffects().restoreAll();
-        if (bossManager != null) bossManager.stop();
-        if (bossAnnouncer != null) bossAnnouncer.shutdown();
         if (itemStatistics != null) itemStatistics.shutdown();
         if (errorLogManager != null) errorLogManager.shutdown();
+        if (newYearManager != null) newYearManager.shutdown();
+        if (asyncConfigSaver != null) asyncConfigSaver.flushSync();
     }
 
     public CraftManager getCraftManager() { return craftManager; }
@@ -100,9 +120,10 @@ public final class RytiniuPlugin extends JavaPlugin {
     public FateLinkManager getFateLinkManager() { return fateLinkManager; }
     public AdminMenu getAdminMenu() { return adminMenu; }
     public DonorKitMenu getDonorKitMenu() { return donorKitMenu; }
-    public BossManager getBossManager() { return bossManager; }
     public ItemStatistics getItemStatistics() { return itemStatistics; }
     public ErrorLogManager getErrorLogManager() { return errorLogManager; }
+    public AsyncConfigSaver getAsyncConfigSaver() { return asyncConfigSaver; }
+    public void saveConfigAsync() { asyncConfigSaver.saveConfigAsync(); }
     public void openLootMenu(Player player) { lootManager.open(player); }
 
     @Override
@@ -121,41 +142,6 @@ public final class RytiniuPlugin extends JavaPlugin {
                     sender.sendMessage("§e/skyb sound create <id> §7— добавить звук из sounds/<id>.ogg");
                     sender.sendMessage("§e/skyb sound list|build §7— список звуков / собрать resource pack");
                     sender.sendMessage("§e/skyb horn set <alarm|gather|journey> <sound-id> §7— назначить звук рогу");
-                    sender.sendMessage("§e/skyb boss list [tracked|reconciled|orphan]|next <id>|cancel <id>|reconcile");
-                    sender.sendMessage("§e/skyb boss summon <id>|tp <id>");
-                    return true;
-                }
-                case "boss" -> {
-                    if (!requireAdmin(sender)) return true;
-                    if (args.length >= 2 && args[1].equalsIgnoreCase("list")) {
-                        String filter = args.length >= 3 ? args[2].toLowerCase(Locale.ROOT) : "all";
-                        if (!List.of("all", "tracked", "reconciled", "orphan").contains(filter)) {
-                            sender.sendMessage("§e/skyb boss list [tracked|reconciled|orphan]");
-                            return true;
-                        }
-                        bossManager.listActive(sender, filter);
-                    } else if (args.length == 2 && args[1].equalsIgnoreCase("reconcile")) {
-                        bossManager.reconcileNow(sender);
-                    } else if (args.length == 3 && args[1].equalsIgnoreCase("next")) {
-                        bossManager.showNextSpawn(sender, args[2]);
-                    } else if (args.length == 3 && args[1].equalsIgnoreCase("cancel")) {
-                        if (!bossManager.cancelPendingSpawn(sender, args[2])) {
-                            sender.sendMessage("§cБосс с таким ID не найден.");
-                        }
-                    } else if (args.length == 3 && args[1].equalsIgnoreCase("summon")
-                            && sender instanceof Player player) {
-                        if (!bossManager.summon(player, args[2])) {
-                            sender.sendMessage("§cБосс с таким ID не найден.");
-                        }
-                    } else if (args.length == 3 && args[1].equalsIgnoreCase("tp")
-                            && sender instanceof Player player) {
-                        if (!bossManager.teleportToActiveBoss(player, args[2])) {
-                            sender.sendMessage("§cАктивный босс с таким ID не найден.");
-                        }
-                    } else {
-                        sender.sendMessage("§e/skyb boss list [tracked|reconciled|orphan]|next <id>|cancel <id>|reconcile");
-                        sender.sendMessage("§e/skyb boss summon <id>|tp <id>");
-                    }
                     return true;
                 }
                 case "errors" -> {
@@ -178,8 +164,6 @@ public final class RytiniuPlugin extends JavaPlugin {
                         return true;
                     }
                     reloadConfig();
-                    bossAnnouncer.reloadSettings();
-                    bossManager.reload();
                     craftManager.registerAll();
                     fateLinkManager.stopVisuals();
                     fateLinkManager.startVisuals();
@@ -295,18 +279,6 @@ public final class RytiniuPlugin extends JavaPlugin {
         if (args.length == 2 && args[0].equalsIgnoreCase("sound")) return List.of("create", "list", "build");
         if (args.length == 2 && args[0].equalsIgnoreCase("create")) return List.of("sound");
         if (args.length == 2 && args[0].equalsIgnoreCase("horn")) return List.of("set");
-        if (args.length == 2 && args[0].equalsIgnoreCase("boss")) {
-            return List.of("list", "next", "cancel", "reconcile", "summon", "tp");
-        }
-        if (args.length == 3 && args[0].equalsIgnoreCase("boss")
-                && args[1].equalsIgnoreCase("list")) {
-            return List.of("tracked", "reconciled", "orphan");
-        }
-        if (args.length == 3 && args[0].equalsIgnoreCase("boss")
-                && (args[1].equalsIgnoreCase("summon") || args[1].equalsIgnoreCase("tp")
-                || args[1].equalsIgnoreCase("next") || args[1].equalsIgnoreCase("cancel"))) {
-            return bossManager.bossIds();
-        }
         if (args.length == 3 && args[0].equalsIgnoreCase("horn") && args[1].equalsIgnoreCase("set")) {
             return List.of("alarm", "gather", "journey");
         }

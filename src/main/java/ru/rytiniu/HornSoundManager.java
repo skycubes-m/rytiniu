@@ -69,7 +69,7 @@ final class HornSoundManager {
             }
             soundIds.add(id);
             plugin.getConfig().set(CUSTOM_SOUNDS_PATH, soundIds);
-            plugin.saveConfig();
+            plugin.saveConfigAsync();
         }
 
         sender.sendMessage("§eДобавляю звук и собираю resource pack...");
@@ -115,7 +115,7 @@ final class HornSoundManager {
         }
 
         plugin.getConfig().set("horns.sounds." + hornType, soundId);
-        plugin.saveConfig();
+        plugin.saveConfigAsync();
         sender.sendMessage("§aЗвук рога " + hornType + " установлен: §f" + soundId);
     }
 

@@ -1,5 +1,6 @@
 package ru.rytiniu;
 
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -8,9 +9,12 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -21,34 +25,31 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
-import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 
 final class ItemStatistics implements Listener {
-    private static final int MAX_TRACKED_PLAYERS = 512;
     private static final int MAX_ITEM_IDS_PER_PLAYER = 128;
 
     private final RytiniuPlugin plugin;
+    private final java.io.File statsFile;
     private final Map<String, Long> globalUses = new ConcurrentHashMap<>();
     private final Map<UUID, ConcurrentHashMap<String, Long>> playerUses =
             new ConcurrentHashMap<>();
     private final Set<UUID> testModePlayers = ConcurrentHashMap.newKeySet();
+    private final CompletableFuture<Void> statsLoaded = new CompletableFuture<>();
     private ScheduledTask flushTask;
-    private final Object configLock = new Object();
 
     ItemStatistics(RytiniuPlugin plugin) {
         this.plugin = plugin;
+        this.statsFile = new java.io.File(plugin.getDataFolder(), "stats.yml");
     }
 
     void start() {
-        org.bukkit.configuration.ConfigurationSection total =
-                plugin.getConfig().getConfigurationSection("item-stats.total");
-        if (total != null) {
-            for (String itemId : total.getKeys(false)) {
-                long count = Math.max(0, total.getLong(itemId));
-                if (count > 0) globalUses.put(itemId, count);
-            }
-        }
-        trimLowest(globalUses);
+        String legacyStats = legacyStatsSnapshot();
+        plugin.getAsyncConfigSaver().loadYamlAsync(statsFile, legacyStats, (yaml, fromFile) -> {
+            loadStats(yaml);
+            statsLoaded.complete(null);
+            if (!fromFile) flush();
+        });
         flushTask = Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin,
                 task -> flush(), 20 * 60 * 5L, 20 * 60 * 5L);
     }
@@ -100,61 +101,59 @@ final class ItemStatistics implements Listener {
 
     private void increment(String itemId) {
         globalUses.merge(itemId, 1L, Long::sum);
-        if (globalUses.size() > MAX_ITEM_IDS_PER_PLAYER) {
-            String lowest = null;
-            long lowestCount = Long.MAX_VALUE;
-            for (Map.Entry<String, Long> entry : globalUses.entrySet()) {
-                if (entry.getValue() < lowestCount) {
-                    lowest = entry.getKey();
-                    lowestCount = entry.getValue();
-                }
-            }
-            if (lowest != null) globalUses.remove(lowest);
-        }
+        trimLowest(globalUses);
     }
 
     private void incrementPlayer(Player player, String itemId) {
-        synchronized (playerUses) {
-            UUID playerId = player.getUniqueId();
-            ConcurrentHashMap<String, Long> map = playerUses.computeIfAbsent(
-                    playerId, this::loadPlayerUses);
-            map.merge(itemId, 1L, Long::sum);
-            trimLowest(map);
-            evictExcessPlayers(playerId);
-        }
-    }
-
-    private void evictExcessPlayers(UUID protectedPlayer) {
-        while (playerUses.size() > MAX_TRACKED_PLAYERS) {
-            UUID evicted = null;
-            for (Map.Entry<UUID, ConcurrentHashMap<String, Long>> entry
-                    : playerUses.entrySet()) {
-                if (!entry.getKey().equals(protectedPlayer)) {
-                    evicted = entry.getKey();
-                    persistPlayer(evicted, entry.getValue());
-                    break;
-                }
-            }
-            if (evicted == null) return;
-            playerUses.remove(evicted);
-        }
-    }
-
-    private ConcurrentHashMap<String, Long> loadPlayerUses(UUID playerId) {
-        ConcurrentHashMap<String, Long> usages = new ConcurrentHashMap<>();
-        synchronized (configLock) {
-            String path = "item-stats.players." + playerId;
-            org.bukkit.configuration.ConfigurationSection section =
-                    plugin.getConfig().getConfigurationSection(path);
-            if (section != null) {
-                for (String itemId : section.getKeys(false)) {
-                    long count = Math.max(0, section.getLong(itemId));
-                    if (count > 0) usages.put(itemId, count);
-                }
-            }
-        }
+        ConcurrentHashMap<String, Long> usages = playerUses.computeIfAbsent(
+                player.getUniqueId(), ignored -> new ConcurrentHashMap<>());
+        usages.merge(itemId, 1L, Long::sum);
         trimLowest(usages);
-        return usages;
+    }
+
+    private void loadStats(YamlConfiguration yaml) {
+        ConfigurationSection total = yaml.getConfigurationSection("item-stats.total");
+        if (total != null) {
+            for (String itemId : total.getKeys(false)) {
+                long count = Math.max(0, total.getLong(itemId));
+                if (count > 0) globalUses.merge(itemId, count, Long::sum);
+            }
+        }
+        trimLowest(globalUses);
+
+        ConfigurationSection players = yaml.getConfigurationSection("item-stats.players");
+        if (players == null) return;
+        for (String id : players.getKeys(false)) {
+            UUID playerId;
+            try {
+                playerId = UUID.fromString(id);
+            } catch (IllegalArgumentException exception) {
+                plugin.getLogger().warning("Ignoring invalid UUID in stats.yml: " + id);
+                continue;
+            }
+            ConfigurationSection section = players.getConfigurationSection(id);
+            if (section == null) continue;
+            ConcurrentHashMap<String, Long> usages = playerUses.computeIfAbsent(
+                    playerId, ignored -> new ConcurrentHashMap<>());
+            for (String itemId : section.getKeys(false)) {
+                long count = Math.max(0, section.getLong(itemId));
+                if (count > 0) usages.merge(itemId, count, Long::sum);
+            }
+            trimLowest(usages);
+        }
+    }
+
+    private String legacyStatsSnapshot() {
+        YamlConfiguration legacy = new YamlConfiguration();
+        ConfigurationSection section = plugin.getConfig().getConfigurationSection("item-stats");
+        if (section != null) {
+            for (String key : section.getKeys(true)) {
+                if (section.getConfigurationSection(key) == null) {
+                    legacy.set("item-stats." + key, section.get(key));
+                }
+            }
+        }
+        return legacy.saveToString();
     }
 
     private void trimLowest(Map<String, Long> usages) {
@@ -169,13 +168,6 @@ final class ItemStatistics implements Listener {
             }
             if (lowest == null) return;
             usages.remove(lowest);
-        }
-    }
-
-    private void persistPlayer(UUID playerId, Map<String, Long> usages) {
-        synchronized (configLock) {
-            plugin.getConfig().set("item-stats.players." + playerId,
-                    new HashMap<>(usages));
         }
     }
 
@@ -197,20 +189,16 @@ final class ItemStatistics implements Listener {
     }
 
     void sendReport(CommandSender requester, Player target) {
-        target.getScheduler().run(plugin, task -> {
+        statsLoaded.thenRun(() -> target.getScheduler().run(plugin, task -> {
             String report = createReport(target);
             sendSafely(requester, target, report);
         }, () -> sendSafely(requester, target,
-                "§cИгрок вышёл до чтения статистики."));
+                "§cИгрок вышёл до чтения статистики.")));
     }
 
     private String createReport(Player player) {
-        Map<String, Long> usages;
-        synchronized (playerUses) {
-            usages = playerUses.computeIfAbsent(player.getUniqueId(), this::loadPlayerUses);
-            evictExcessPlayers(player.getUniqueId());
-            usages = new HashMap<>(usages);
-        }
+        Map<String, Long> stored = playerUses.get(player.getUniqueId());
+        Map<String, Long> usages = stored == null ? Map.of() : new HashMap<>(stored);
         if (usages.isEmpty()) {
             return "§7У " + player.getName()
                     + " пока нет записей об использовании предметов.";
@@ -241,17 +229,13 @@ final class ItemStatistics implements Listener {
     }
 
     private void flush() {
-        synchronized (playerUses) {
-            for (Map.Entry<UUID, ConcurrentHashMap<String, Long>> entry
-                    : playerUses.entrySet()) {
-                persistPlayer(entry.getKey(), entry.getValue());
-            }
-        }
-        synchronized (configLock) {
-            plugin.getConfig().set("item-stats.total",
-                    new LinkedHashMap<>(globalUses));
-            plugin.saveConfig();
-        }
+        plugin.getAsyncConfigSaver().updateYamlAsync(statsFile, yaml -> {
+            yaml.set("item-stats.total", new LinkedHashMap<>(globalUses));
+            Map<String, Map<String, Long>> players = new LinkedHashMap<>();
+            playerUses.forEach((playerId, usages) ->
+                    players.put(playerId.toString(), new HashMap<>(usages)));
+            yaml.set("item-stats.players", players);
+        });
     }
 
     private record Usage(String itemId, long count) {}

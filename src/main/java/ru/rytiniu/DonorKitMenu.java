@@ -100,7 +100,7 @@ public final class DonorKitMenu implements Listener, InventoryHolder {
         }
         if (!isAdmin && kit.cooldownMillis() > 0) {
             plugin.getConfig().set(claimPath, now);
-            plugin.saveConfig();
+            plugin.saveConfigAsync();
         }
         player.sendMessage("§aНабор «" + kit.name() + "» получен.");
     }

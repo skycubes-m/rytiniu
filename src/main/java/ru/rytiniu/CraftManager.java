@@ -222,7 +222,7 @@ public final class CraftManager {
 
     public void setEnabled(String craftId, boolean enabled) {
         plugin.getConfig().set("crafts." + craftId, enabled);
-        plugin.saveConfig();
+        plugin.saveConfigAsync();
         if (enabled) register(craftId);
         else unregister(craftId);
     }

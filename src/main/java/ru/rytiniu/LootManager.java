@@ -546,13 +546,12 @@ public final class LootManager implements Listener, InventoryHolder {
     private void incrementOpened(Player player) {
         String path = "loot.opened." + player.getUniqueId();
         plugin.getConfig().set(path, plugin.getConfig().getInt(path) + 1);
-        plugin.saveConfig();
     }
 
     private void incrementRarity(Player player, ItemRarity rarity) {
         String path = "loot.rarity." + player.getUniqueId() + "." + rarity.name().toLowerCase(Locale.ROOT);
         plugin.getConfig().set(path, plugin.getConfig().getInt(path) + 1);
-        plugin.saveConfig();
+        plugin.saveConfigAsync();
     }
 
     private void refreshCounters() {

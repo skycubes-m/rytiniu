@@ -16,36 +16,80 @@ loot:
     dark: CARDS
     ancient: WORLD
 
-announcements:
-  natural_spawn: true
-  manual_spawn: true
-  death: true
-  despawn: true
-  show_coordinates: true
-  world_only: false
-
-tracking:
+newyear:
   enabled: true
-  radius: 50
-  actionbar_interval_seconds: 2
-  bossbar_enabled: true
-  # Значение по умолчанию; для босса можно задать bosses.<id>.lifetime-seconds. 0 отключает таймер.
-  max_lifetime_seconds: 1800
-
-boss-settings:
-  # Этапы обратного отсчёта; текст настраивается в bosses.<id>.messages.countdown.
-  countdown-seconds:
-    - 60
-    - 30
-    - 10
-    - 5
-    - 4
-    - 3
-    - 2
-    - 1
-  entity-types:
-    - ZOMBIE
-    - SKELETON
-    - ENDERMAN
-    - BLAZE
-    - WITHER_SKELETON
+  tree:
+    world: world
+    x: 0
+    y: 64
+    z: 0
+    set: false
+    radius: 5
+  messages:
+    no-permission: "§cУ вас нет прав."
+    gift-received: "§aВы получили подарок от Ёлки! Возвращайтесь завтра!"
+    already-claimed: "§cВы уже получали подарок сегодня. Возвращайтесь завтра!"
+    tree-set: "§aЁлка успешно установлена на координатах {x}, {y}, {z}!"
+    tree-not-set: "§cЁлка не установлена. Используйте /ny tree set."
+    progress: "§eСегодня ёлку нажали {count} игроков! Завтра подарки будут {quality}!"
+  particles:
+    enabled: true
+    type: SNOWFLAKE
+    count: 5
+    radius: 3
+  rewards:
+    default:
+      - material: DIAMOND
+        amount-min: 1
+        amount-max: 5
+        chance: 50
+      - material: GOLD_INGOT
+        amount-min: 3
+        amount-max: 10
+        chance: 80
+      - material: CAKE
+        amount-min: 1
+        amount-max: 1
+        chance: 100
+      - material: SNOWBALL
+        amount-min: 16
+        amount-max: 32
+        chance: 100
+      - material: NETHERITE_SCRAP
+        amount-min: 1
+        amount-max: 1
+        chance: 5
+    boosted:
+      - material: NETHERITE_SCRAP
+        amount-min: 1
+        amount-max: 1
+        chance: 20
+      - material: DIAMOND
+        amount-min: 3
+        amount-max: 8
+        chance: 100
+      - material: ENCHANTED_GOLDEN_APPLE
+        amount-min: 1
+        amount-max: 1
+        chance: 10
+      - material: ELYTRA
+        amount-min: 1
+        amount-max: 1
+        chance: 5
+  protection:
+    # false запрещает действие в зоне ёлки; interact: true разрешает клик для подарка.
+    break-blocks: false
+    place-blocks: false
+    ignite-fire: false
+    pvp: false
+    interact: true
+  tree-build:
+    height: 10
+    trunk: SPRUCE_LOG
+    leaves: SPRUCE_LEAVES
+    decorations:
+      - GOLD_BLOCK
+      - REDSTONE_BLOCK
+      - GLOWSTONE
+    # NETHER_STAR не является блоком; END_ROD используется как блок-звезда на макушке.
+    star: END_ROD

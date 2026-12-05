@@ -1,5 +1,5 @@
 name: Rytiniu
-version: '${version}'
+version: '0.1.0'
 main: ru.rytiniu.RytiniuPlugin
 api-version: '26.1'
 folia-supported: true
@@ -8,6 +8,13 @@ commands:
   skyb:
     description: Opens the Rytiniu admin panel
     usage: /skyb [help|reload|kits|sound|horn]
+  menu:
+    description: Opens the server menu
+    usage: /menu [edit|reload]
+    aliases: [rmenu]
+  ny:
+    description: Controls the New Year tree event
+    usage: /ny [tree set|reload|info|stats]
 permissions:
   rytiniu.admin:
     description: Allows access to the Rytiniu admin panel and commands

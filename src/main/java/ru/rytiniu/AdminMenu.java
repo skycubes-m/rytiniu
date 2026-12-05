@@ -118,8 +118,6 @@ final class AdminMenu implements Listener {
                 "Сбрасывает все кулдауны", "Нажми"));
         mainMenu.setItem(33, createItem(Material.NETHER_STAR, "Активные связи", NamedTextColor.LIGHT_PURPLE,
                 "Показать связи Нитью Судьбы", "Нажми"));
-        mainMenu.setItem(31, createItem(Material.WITHER_SKELETON_SKULL, "Редактор боссов", NamedTextColor.DARK_PURPLE,
-                "HP, броня, экипировка, спавн, лут", "Открыть"));
         mainMenu.setItem(35, createItem(Material.SPYGLASS, "Тест предметов", NamedTextColor.YELLOW,
                 "Диагностика ПКМ и KД с КД-обходом для админа", "Переключить"));
 
@@ -265,7 +263,6 @@ final class AdminMenu implements Listener {
             case 23 -> player.openInventory(adminToolsMenu);
             case 25 -> openEnchToggles(player);
             case 27 -> plugin.getErrorLogManager().open(player);
-            case 31 -> plugin.getBossManager().open(player);
             case 35 -> {
                 plugin.getItemStatistics().toggleTestMode(player);
                 openMain(player);
@@ -468,7 +465,7 @@ final class AdminMenu implements Listener {
         if (id == null) return;
         boolean enabled = !plugin.getConfig().getBoolean("enchantments." + id, true);
         plugin.getConfig().set("enchantments." + id, enabled);
-        plugin.saveConfig();
+        plugin.saveConfigAsync();
         String name = switch (id) {
             case "fire_trail" -> "Огненный след";
             case "wind_step" -> "Ветряной шаг";
