@@ -1,10 +1,14 @@
 package ru.rytiniu;
 
-import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.ArrayList;
+import java.util.List;
 import org.bukkit.Location;
 import org.bukkit.Material;
+import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.LivingEntity;
@@ -15,29 +19,30 @@ import org.bukkit.event.block.Action;
 import org.bukkit.event.entity.EntityDamageByEntityEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.persistence.PersistentDataType;
-import org.bukkit.plugin.java.JavaPlugin;
-import org.bukkit.potion.PotionEffect;
-import org.bukkit.potion.PotionEffectType;
 import org.bukkit.util.Vector;
+import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 
 public final class GravityMace implements Listener {
-    private final JavaPlugin plugin;
+    private static final String ADMIN_PERMISSION = "rytiniu.admin";
+    private final RytiniuPlugin plugin;
 
-    private final Map<UUID, Long> fieldCooldown = new HashMap<>();
-    private final Map<UUID, Long> activeFieldEnd = new HashMap<>();
-    private final Map<UUID, Location> fieldCenter = new HashMap<>();
-    private final Map<UUID, Integer> dashesLeft = new HashMap<>();
-    private final Map<UUID, Long> dashCooldown = new HashMap<>();
+    private final Map<UUID, Long> fieldCooldown = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> activeFieldEnd = new ConcurrentHashMap<>();
+    private final Map<UUID, Location> fieldCenter = new ConcurrentHashMap<>();
+    private final Map<UUID, Integer> dashesLeft = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> dashCooldown = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> lastMoveCheck = new ConcurrentHashMap<>();
 
-    private final Map<UUID, Boolean> chargingUlt = new HashMap<>();
-    private final Map<UUID, Boolean> ultActive = new HashMap<>();
-    private final Map<UUID, Long> ultCooldownEnd = new HashMap<>();
-    private final Map<UUID, Long> abilitiesDisabledEnd = new HashMap<>();
+    private final Map<UUID, Long> ultChargeStart = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> ultCooldownEnd = new ConcurrentHashMap<>();
+    private final Map<UUID, Long> abilitiesDisabledEnd = new ConcurrentHashMap<>();
+    private final List<ScheduledTask> scheduledTasks = new ArrayList<>();
 
-    public GravityMace(JavaPlugin plugin) {
+    public GravityMace(RytiniuPlugin plugin) {
         this.plugin = plugin;
     }
 
@@ -47,8 +52,52 @@ public final class GravityMace implements Listener {
         return meta != null && meta.getPersistentDataContainer().has(AdminMenu.GRAVITY_MACE_KEY, PersistentDataType.BYTE);
     }
 
+    public void shutdown() {
+        synchronized (scheduledTasks) {
+            for (ScheduledTask task : new ArrayList<>(scheduledTasks)) {
+                try {
+                    task.cancel();
+                } catch (Throwable ignored) {}
+            }
+            scheduledTasks.clear();
+        }
+        fieldCooldown.clear();
+        activeFieldEnd.clear();
+        fieldCenter.clear();
+        dashesLeft.clear();
+        dashCooldown.clear();
+        lastMoveCheck.clear();
+        ultChargeStart.clear();
+        ultCooldownEnd.clear();
+        abilitiesDisabledEnd.clear();
+        for (Player player : plugin.getServer().getOnlinePlayers()) {
+            player.getScheduler().run(plugin, task -> player.setGravity(true), () -> {});
+        }
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        UUID id = event.getPlayer().getUniqueId();
+        fieldCooldown.remove(id);
+        activeFieldEnd.remove(id);
+        fieldCenter.remove(id);
+        dashesLeft.remove(id);
+        dashCooldown.remove(id);
+        lastMoveCheck.remove(id);
+        ultChargeStart.remove(id);
+        ultCooldownEnd.remove(id);
+        abilitiesDisabledEnd.remove(id);
+        // на случай, если игрок вышел во время зарядки ульты
+        event.getPlayer().setGravity(true);
+    }
+
     @EventHandler
     public void onInteract(PlayerInteractEvent event) {
+        plugin.getErrorLogManager().runItemAction(event.getItem(), "gravity_mace_right_click",
+                event.getPlayer(), () -> handleInteract(event));
+    }
+
+    private void handleInteract(PlayerInteractEvent event) {
         if (event.getAction() != Action.RIGHT_CLICK_AIR && event.getAction() != Action.RIGHT_CLICK_BLOCK) return;
         ItemStack item = event.getItem();
         if (!isGravityMace(item)) return;
@@ -56,16 +105,20 @@ public final class GravityMace implements Listener {
         UUID id = p.getUniqueId();
         event.setCancelled(true);
 
+        boolean isAdmin = p.hasPermission(ADMIN_PERMISSION);
         long now = System.currentTimeMillis();
 
-        if (chargingUlt.getOrDefault(id, false)) return;
-        if (abilitiesDisabledEnd.getOrDefault(id, 0L) > now) {
-            p.sendMessage("§cСпособности молота временно недоступны.");
-            return;
-        }
-        if (ultCooldownEnd.getOrDefault(id, 0L) > now) {
-            p.sendMessage("§cУльта на перезарядке.");
-            return;
+        if (ultChargeStart.containsKey(id)) return;
+
+        if (!isAdmin) {
+            if (abilitiesDisabledEnd.getOrDefault(id, 0L) > now) {
+                p.sendMessage("§cСпособности молота временно недоступны.");
+                return;
+            }
+            if (ultCooldownEnd.getOrDefault(id, 0L) > now) {
+                p.sendMessage("§cУльта на перезарядке.");
+                return;
+            }
         }
 
         if (p.isSneaking()) {
@@ -73,116 +126,175 @@ public final class GravityMace implements Listener {
             return;
         }
 
-        if (fieldCooldown.getOrDefault(id, 0L) > now) {
+        if (!isAdmin && fieldCooldown.getOrDefault(id, 0L) > now) {
             p.sendMessage("§cГравитационное поле на перезарядке.");
             return;
         }
-        castGravityField(p);
+        castGravityField(p, isAdmin);
     }
 
-    private void castGravityField(Player p) {
+    private void castGravityField(Player p, boolean isAdmin) {
         UUID id = p.getUniqueId();
         long now = System.currentTimeMillis();
         Location center = p.getLocation().clone().add(0, 3, 0);
         fieldCenter.put(id, center);
         activeFieldEnd.put(id, now + 5000);
-        fieldCooldown.put(id, now + 15000);
+        if (!isAdmin) fieldCooldown.put(id, now + 15000);
         p.getWorld().playSound(center, Sound.BLOCK_BEACON_ACTIVATE, 1.0f, 0.5f);
-        
-        // Используем RegionScheduler для поднятия сущностей, так как это влияние на локацию
-        plugin.getServer().getRegionScheduler().run(plugin, center, task -> {
-            for (Entity e : center.getWorld().getNearbyEntities(center, 10, 10, 10)) {
-                if (e instanceof LivingEntity le && !e.equals(p)) {
-                    le.teleportAsync(le.getLocation().clone().add(0, 3, 0));
-                }
+
+        for (int i = 0; i < 50; i++) {
+            double angle = Math.random() * Math.PI * 2;
+            double radius = Math.random() * 5;
+            double x = Math.cos(angle) * radius;
+            double z = Math.sin(angle) * radius;
+            double y = Math.random() * 5;
+            p.getWorld().spawnParticle(Particle.ENCHANT, center.clone().add(x, y, z), 1, 0, 0, 0, 0.1);
+            p.getWorld().spawnParticle(Particle.SMOKE, center.clone().add(x, y, z), 1, 0, 0, 0, 0.05);
+        }
+
+        UUID playerId = p.getUniqueId();
+        FoliaEntityTasks.forNearbyEntities(plugin, center.getWorld(), center, 10, 10, 10,
+                entity -> {
+            if (entity instanceof LivingEntity living
+                    && !entity.getUniqueId().equals(playerId)) {
+                living.teleportAsync(living.getLocation().clone().add(0, 3, 0));
             }
         });
+        ScheduledTask fieldTask = plugin.getServer().getRegionScheduler().runAtFixedRate(plugin, center, task -> {
+            Long end = activeFieldEnd.get(id);
+            if (end == null || end <= System.currentTimeMillis()) {
+                task.cancel();
+                activeFieldEnd.remove(id);
+                fieldCenter.remove(id);
+                return;
+            }
+            FoliaEntityTasks.forNearbyEntities(plugin, center.getWorld(), center, 5, 5, 5,
+                    entity -> {
+                if (entity instanceof LivingEntity living
+                        && !entity.getUniqueId().equals(playerId)
+                        && living.getLocation().distanceSquared(center) < 25) {
+                    living.teleportAsync(center.clone().add(0, 1, 0));
+                    living.setVelocity(new Vector(0, 0, 0));
+                }
+            });
+        }, 1L, 5L);
+        synchronized (scheduledTasks) {
+            scheduledTasks.add(fieldTask);
+        }
     }
 
     private void startUltCharge(Player p) {
         UUID id = p.getUniqueId();
-        chargingUlt.put(id, true);
+        long chargeStartedAt = System.currentTimeMillis();
+        ultChargeStart.put(id, chargeStartedAt);
         p.getWorld().playSound(p.getLocation(), Sound.BLOCK_NOTE_BLOCK_PLING, 1.0f, 0.5f);
-        p.addPotionEffect(new PotionEffect(PotionEffectType.SLOWNESS, 40, 3));
-        if (!p.isOnGround()) p.setGravity(false);
-
-        // EntityScheduler для игрока
-        p.getScheduler().runDelayed(plugin, task -> {
-            if (!chargingUlt.getOrDefault(id, false)) return;
-            chargingUlt.put(id, false);
-            p.setGravity(true);
-            activateUlt(p);
-        }, null, 40L);
-    }
-
-    private void activateUlt(Player p) {
-        UUID id = p.getUniqueId();
-        long now = System.currentTimeMillis();
-        ultActive.put(id, true);
-        ultCooldownEnd.put(id, now + 30000);
-        fieldCenter.remove(id);
-        activeFieldEnd.remove(id);
-        p.getWorld().playSound(p.getLocation(), Sound.ENTITY_ENDER_DRAGON_GROWL, 1.0f, 0.5f);
-        if (!p.isOnGround()) p.setVelocity(p.getVelocity().setY(-3.0));
+        p.sendMessage("§eУльта заряжается: удар доступен через 2 секунды, урон растёт до 10 HP за 5 секунд. Заряд сбросится через 7 секунд.");
+        p.getWorld().spawnParticle(Particle.END_ROD, p.getLocation().add(0, 1, 0), 30, 0.4, 0.7, 0.4, 0.05);
 
         p.getScheduler().runDelayed(plugin, task -> {
-            ultActive.put(id, false);
-            p.sendMessage("§eУльта закончилась. Способности молота временно недоступны.");
-            abilitiesDisabledEnd.put(id, System.currentTimeMillis() + 10000);
-            
-            p.getScheduler().runDelayed(plugin, task2 -> {
-                p.sendMessage("§aСпособности молота снова доступны.");
-            }, null, 200L);
-        }, null, 100L);
+            Long currentStart = ultChargeStart.get(id);
+            if (currentStart != null && currentStart == chargeStartedAt) {
+                ultChargeStart.remove(id);
+                p.sendMessage("§cЗаряд ульты сброшен: ты не ударил за 7 секунд.");
+            }
+        }, null, 140L);
     }
 
     @EventHandler
     public void onHit(EntityDamageByEntityEvent event) {
+        Player player = event.getDamager() instanceof Player damager ? damager : null;
+        ItemStack item = player == null ? null : player.getInventory().getItemInMainHand();
+        plugin.getErrorLogManager().runItemAction(item, "gravity_mace_hit", player,
+                () -> handleHit(event));
+    }
+
+    private void handleHit(EntityDamageByEntityEvent event) {
+        if (event.isCancelled()) return;
         if (!(event.getDamager() instanceof Player p)) return;
         ItemStack item = p.getInventory().getItemInMainHand();
         if (!isGravityMace(item)) return;
 
         UUID id = p.getUniqueId();
-
-        if (event.getEntity() instanceof Player target && target.isBlocking()) {
-            target.getInventory().setItemInOffHand(new ItemStack(Material.AIR));
-            target.getWorld().playSound(target.getLocation(), Sound.ITEM_SHIELD_BREAK, 1.0f, 1.0f);
-            target.sendMessage("§cВаш щит сломан Гравитационным Молотом!");
-            event.setCancelled(false);
-        }
-
-        if (ultActive.getOrDefault(id, false)) {
-            double base = event.getDamage();
-            double fallVel = Math.abs(p.getVelocity().getY());
-            double fallDist = p.getFallDistance();
-            double finalDamage = (base * 3) * Math.max(fallVel, 1.0) * Math.max(fallDist, 1.0);
-            event.setDamage(Math.min(finalDamage, 40.0));
-            if (event.getEntity() instanceof LivingEntity le && le.getHealth() - finalDamage <= 0) {
-                le.setHealth(0);
-                ItemStack off = le.getEquipment() != null ? le.getEquipment().getItemInOffHand() : null;
-                if (off != null && off.getType() == Material.TOTEM_OF_UNDYING) {
-                    le.getEquipment().setItemInOffHand(new ItemStack(Material.AIR));
-                }
+        Long chargeStartedAt = ultChargeStart.get(id);
+        long chargeElapsed = 0;
+        boolean chargedUlt = false;
+        if (chargeStartedAt != null) {
+            chargeElapsed = System.currentTimeMillis() - chargeStartedAt;
+            if (chargeElapsed < 2000) {
+                event.setCancelled(true);
+                return;
+            }
+            if (chargeElapsed >= 7000) {
+                ultChargeStart.remove(id, chargeStartedAt);
+            } else {
+                ultChargeStart.remove(id, chargeStartedAt);
+                chargedUlt = true;
             }
         }
+
+        if (event.getEntity() instanceof Player target) {
+            target.getScheduler().run(plugin, task -> {
+                if (!target.isOnline() || !target.isBlocking()) return;
+                ItemStack shield = target.getInventory().getItemInOffHand();
+                if (shield.getType() != Material.SHIELD) return;
+                target.getInventory().setItemInOffHand(new ItemStack(Material.AIR));
+                Location targetLocation = target.getLocation();
+                target.getWorld().playSound(targetLocation, Sound.ITEM_SHIELD_BREAK, 1.0f, 1.0f);
+                target.sendMessage("§cВаш щит сломан Гравитационным Молотом!");
+                target.getWorld().spawnParticle(Particle.CRIT,
+                        targetLocation.add(0, 1, 0), 20, 0.3, 0.3, 0.3, 0.1);
+            }, () -> {});
+        }
+
+        if (!chargedUlt) return;
+        double chargeMillis = Math.min(chargeElapsed, 5000) - 2000;
+        double damage = 4.0 + chargeMillis * 2.0 / 1000.0;
+        event.setDamage(damage);
+        fieldCenter.remove(id);
+        activeFieldEnd.remove(id);
+        p.getWorld().playSound(p.getLocation(), Sound.ENTITY_ENDER_DRAGON_GROWL, 1.0f, 0.5f);
+        Entity hitEntity = event.getEntity();
+        hitEntity.getScheduler().run(plugin, task -> {
+            if (!hitEntity.isValid()) return;
+            Location hitLocation = hitEntity.getLocation();
+            hitEntity.getWorld().spawnParticle(Particle.EXPLOSION,
+                    hitLocation, 1, 0, 0, 0, 0);
+            hitEntity.getWorld().spawnParticle(Particle.SWEEP_ATTACK,
+                    hitLocation.add(0, 1, 0), 20, 1, 1, 1, 0.1);
+        }, () -> {});
+
+        long now = System.currentTimeMillis();
+        if (!p.hasPermission(ADMIN_PERMISSION)) {
+            ultCooldownEnd.put(id, now + 30000);
+            abilitiesDisabledEnd.put(id, now + 10000);
+        }
+        p.sendMessage("§eУльта нанесла " + String.format(Locale.ROOT, "%.1f", damage) + " HP урона.");
     }
 
     @EventHandler
     public void onLeftClick(PlayerInteractEvent event) {
+        plugin.getErrorLogManager().runItemAction(event.getItem(), "gravity_mace_left_click",
+                event.getPlayer(), () -> handleLeftClick(event));
+    }
+
+    private void handleLeftClick(PlayerInteractEvent event) {
         if (event.getAction() != Action.LEFT_CLICK_AIR && event.getAction() != Action.LEFT_CLICK_BLOCK) return;
         ItemStack item = event.getItem();
         if (!isGravityMace(item)) return;
         Player p = event.getPlayer();
         UUID id = p.getUniqueId();
         long now = System.currentTimeMillis();
+        boolean isAdmin = p.hasPermission(ADMIN_PERMISSION);
 
-        if (abilitiesDisabledEnd.getOrDefault(id, 0L) > now) return;
-        if (dashCooldown.getOrDefault(id, 0L) > now) return;
+        if (!isAdmin) {
+            if (abilitiesDisabledEnd.getOrDefault(id, 0L) > now) return;
+            if (dashCooldown.getOrDefault(id, 0L) > now) return;
+        }
 
         int left = dashesLeft.getOrDefault(id, 2);
         if (left <= 0) {
             dashesLeft.put(id, 2);
-            dashCooldown.put(id, now + 10000);
+            if (!isAdmin) dashCooldown.put(id, now + 10000);
             p.sendMessage("§cРывки на перезарядке.");
             return;
         }
@@ -193,6 +305,11 @@ public final class GravityMace implements Listener {
         dashesLeft.put(id, left - 1);
         p.getWorld().playSound(p.getLocation(), Sound.ENTITY_BREEZE_SHOOT, 1.0f, 1.0f);
         p.sendMessage("§eРывок! Осталось: " + (left - 1));
+
+        for (int i = 0; i < 15; i++) {
+            p.getWorld().spawnParticle(Particle.SWEEP_ATTACK, p.getLocation().add(0, 1, 0), 1, 0.5, 0.5, 0.5, 0.1);
+            p.getWorld().spawnParticle(Particle.CLOUD, p.getLocation().add(0, 1, 0), 1, 0.5, 0.5, 0.5, 0.05);
+        }
     }
 
     @EventHandler
@@ -201,32 +318,11 @@ public final class GravityMace implements Listener {
         UUID id = p.getUniqueId();
         long now = System.currentTimeMillis();
 
-        if (chargingUlt.getOrDefault(id, false)) {
-            if (event.getFrom().getY() != event.getTo().getY()) {
-                Location to = event.getFrom();
-                to.setYaw(event.getTo().getYaw());
-                to.setPitch(event.getTo().getPitch());
-                event.setTo(to);
-            }
-            return;
-        }
-
         Long end = activeFieldEnd.get(id);
-        if (end != null && end > now) {
-            Location center = fieldCenter.get(id);
-            if (center == null) return;
-            // На Folia нельзя телепортировать сущности из чужого потока. 
-            // Поэтому используем RegionScheduler на локации центра для фиксации.
-            plugin.getServer().getRegionScheduler().run(plugin, center, task -> {
-                for (Entity e : center.getWorld().getNearbyEntities(center, 5, 5, 5)) {
-                    if (e instanceof LivingEntity le && !e.equals(p)) {
-                        if (le.getLocation().distance(center) < 5) {
-                            le.teleportAsync(center.clone().add(0, 1, 0));
-                            le.setVelocity(new Vector(0, 0, 0));
-                        }
-                    }
-                }
-            });
+        if (end == null) return;
+        if (end <= now) {
+            activeFieldEnd.remove(id);
+            fieldCenter.remove(id);
         }
     }
 }

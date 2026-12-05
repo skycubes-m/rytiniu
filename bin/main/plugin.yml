@@ -1,0 +1,29 @@
+name: Rytiniu
+version: '${version}'
+main: ru.rytiniu.RytiniuPlugin
+api-version: '26.1'
+folia-supported: true
+description: Admin tools for custom server content
+commands:
+  skyb:
+    description: Opens the Rytiniu admin panel
+    usage: /skyb [help|reload|kits|sound|horn]
+permissions:
+  rytiniu.admin:
+    description: Allows access to the Rytiniu admin panel and commands
+    default: op
+  rytiniu.kit.donate:
+    description: Allows claiming the Rytiniu donor kit
+    default: false
+  rytiniu.kit.warrior:
+    description: Allows claiming the Warrior kit
+    default: false
+  rytiniu.kit.archer:
+    description: Allows claiming the Archer kit
+    default: false
+  rytiniu.kit.mage:
+    description: Allows claiming the Mage kit
+    default: false
+  rytiniu.kit.explorer:
+    description: Allows claiming the Explorer kit
+    default: false

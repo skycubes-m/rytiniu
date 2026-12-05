@@ -1,1 +1,51 @@
-# Настройки плагина будут добавлены вместе с первыми функциями.
+horns:
+  custom-sounds: []
+  sounds:
+    alarm: "minecraft:item.goat_horn.sound.0"
+    gather: "minecraft:item.goat_horn.sound.1"
+    journey: "minecraft:item.goat_horn.sound.2"
+
+enchantments:
+  fire_trail: true
+  wind_step: true
+  spider_sense: true
+
+loot:
+  animation:
+    sky: WHEEL
+    dark: CARDS
+    ancient: WORLD
+
+announcements:
+  natural_spawn: true
+  manual_spawn: true
+  death: true
+  despawn: true
+  show_coordinates: true
+  world_only: false
+
+tracking:
+  enabled: true
+  radius: 50
+  actionbar_interval_seconds: 2
+  bossbar_enabled: true
+  # Значение по умолчанию; для босса можно задать bosses.<id>.lifetime-seconds. 0 отключает таймер.
+  max_lifetime_seconds: 1800
+
+boss-settings:
+  # Этапы обратного отсчёта; текст настраивается в bosses.<id>.messages.countdown.
+  countdown-seconds:
+    - 60
+    - 30
+    - 10
+    - 5
+    - 4
+    - 3
+    - 2
+    - 1
+  entity-types:
+    - ZOMBIE
+    - SKELETON
+    - ENDERMAN
+    - BLAZE
+    - WITHER_SKELETON
