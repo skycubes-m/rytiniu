@@ -34,9 +34,13 @@ public final class AsyncConfigSaver {
     }
 
     public void saveConfigAsync() {
+        // Сериализация под локом — это единственное, что требует блокировки;
+        // сама запись уходит в async-очередь, main-thread не ждёт I/O.
+        String snapshot;
         synchronized (configSnapshotLock) {
-            saveFileAsync(configFile.toFile(), plugin.getConfig().saveToString());
+            snapshot = plugin.getConfig().saveToString();
         }
+        saveFileAsync(configFile.toFile(), snapshot);
     }
 
     public void saveFileAsync(File file, String yamlSnapshot) {
@@ -97,7 +101,10 @@ public final class AsyncConfigSaver {
     }
 
     private void enqueue(IoOperation operation) {
-        if (closed) throw new IllegalStateException("AsyncConfigSaver is already closed");
+        if (closed) {
+            plugin.getLogger().warning("AsyncConfigSaver is already closed; ignoring I/O operation");
+            return;
+        }
         operations.add(operation);
         scheduleWorker();
     }

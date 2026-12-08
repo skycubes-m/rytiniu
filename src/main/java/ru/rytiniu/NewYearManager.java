@@ -21,10 +21,11 @@ import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.World;
 import org.bukkit.block.Block;
-import org.bukkit.block.data.type.Leaves;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabExecutor;
+import org.bukkit.entity.Display;
+import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.EventPriority;
@@ -38,6 +39,9 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.util.Transformation;
+import org.joml.Quaternionf;
+import org.joml.Vector3f;
 import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
@@ -59,6 +63,7 @@ public final class NewYearManager implements Listener, TabExecutor {
     private boolean boostedToday;
     private ScheduledTask progressTask;
     private ScheduledTask particleTask;
+    private ItemDisplay giftChestDisplay;
 
     public NewYearManager(RytiniuPlugin plugin) {
         this.plugin = plugin;
@@ -71,11 +76,13 @@ public final class NewYearManager implements Listener, TabExecutor {
         progressTask = Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, task -> checkNewDay(),
                 20L, 1200L);
         updateParticles();
+        spawnGiftChest();
     }
 
     public void shutdown() {
         if (progressTask != null) progressTask.cancel();
         if (particleTask != null) particleTask.cancel();
+        if (giftChestDisplay != null && giftChestDisplay.isValid()) giftChestDisplay.remove();
         savePlayerData();
     }
 
@@ -88,29 +95,109 @@ public final class NewYearManager implements Listener, TabExecutor {
                 plugin.reloadConfig();
                 settings = readSettings();
                 updateParticles();
+                spawnGiftChest();
                 send(sender, "§aКонфигурация новогоднего ивента перезагружена.");
             });
             return true;
         }
-        if (args.length == 1 && args[0].equalsIgnoreCase("info")) {
-            sendInfo(sender);
-            return true;
-        }
+        if (args.length == 1 && args[0].equalsIgnoreCase("info")) { sendInfo(sender); return true; }
         if (args.length == 1 && args[0].equalsIgnoreCase("stats")) {
             send(sender, "§eВсего подарков выдано: §a" + getTotalGifts());
             return true;
         }
-        if (args.length == 2 && args[0].equalsIgnoreCase("tree")
-                && args[1].equalsIgnoreCase("set")) {
+
+        if (args.length == 2 && args[0].equalsIgnoreCase("tree") && args[1].equalsIgnoreCase("set")) {
             if (!requireAdmin(sender)) return true;
-            if (!(sender instanceof Player player)) {
-                sender.sendMessage("§cУстановить ёлку можно только из игры.");
-                return true;
-            }
+            if (!(sender instanceof Player player)) { sender.sendMessage("§cТолько из игры."); return true; }
             player.getScheduler().run(plugin, task -> setTree(player), () -> {});
             return true;
         }
-        sender.sendMessage("§e/ny tree set | reload | info | stats");
+        if (args.length == 2 && args[0].equalsIgnoreCase("tree") && args[1].equalsIgnoreCase("remove")) {
+            if (!requireAdmin(sender)) return true;
+            Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+                if (!plugin.getConfig().getBoolean("newyear.tree.set", false)) {
+                    send(sender, "§cЁлка не установлена."); return;
+                }
+                plugin.getConfig().set("newyear.tree.set", false);
+                plugin.saveConfigAsync();
+                settings = readSettings();
+                updateParticles();
+                send(sender, "§aЁлка удалена. Блоки остались на месте.");
+            });
+            return true;
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("tree") && args[1].equalsIgnoreCase("radius")) {
+            if (!requireAdmin(sender)) return true;
+            int radius;
+            try { radius = Integer.parseInt(args[2]); if (radius < 1 || radius > 50) { send(sender, "§c1-50."); return true; } }
+            catch (NumberFormatException e) { send(sender, "§cЧисло."); return true; }
+            Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+                plugin.getConfig().set("newyear.tree.radius", radius);
+                plugin.saveConfigAsync();
+                settings = readSettings();
+                updateParticles();
+                send(sender, "§aРадиус: " + radius);
+            });
+            return true;
+        }
+
+        // --- giftblock set ---
+        if (args.length == 3 && args[0].equalsIgnoreCase("tree")
+                && args[1].equalsIgnoreCase("giftblock") && args[2].equalsIgnoreCase("set")) {
+            if (!requireAdmin(sender)) return true;
+            if (!(sender instanceof Player player)) { sender.sendMessage("§cТолько из игры."); return true; }
+            player.getScheduler().run(plugin, task -> setGiftBlock(player), () -> {});
+            return true;
+        }
+        // --- giftblock clear ---
+        if (args.length == 3 && args[0].equalsIgnoreCase("tree")
+                && args[1].equalsIgnoreCase("giftblock") && args[2].equalsIgnoreCase("clear")) {
+            if (!requireAdmin(sender)) return true;
+            Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+                plugin.getConfig().set("newyear.tree.gift-block.set", false);
+                plugin.saveConfigAsync();
+                settings = readSettings();
+                send(sender, "§aБлок-подарок сброшен.");
+            });
+            return true;
+        }
+        // --- giftblock exact ---
+        if (args.length == 4 && args[0].equalsIgnoreCase("tree")
+                && args[1].equalsIgnoreCase("giftblock") && args[2].equalsIgnoreCase("exact")) {
+            if (!requireAdmin(sender)) return true;
+            boolean exact = args[3].equalsIgnoreCase("true");
+            Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+                plugin.getConfig().set("newyear.tree.gift-block.exact-only", exact);
+                plugin.saveConfigAsync();
+                settings = readSettings();
+                send(sender, "§aРежим: " + (exact ? "только блок" : "зона"));
+            });
+            return true;
+        }
+
+        // --- giftchest set ---
+        if (args.length == 3 && args[0].equalsIgnoreCase("tree")
+                && args[1].equalsIgnoreCase("giftchest") && args[2].equalsIgnoreCase("set")) {
+            if (!requireAdmin(sender)) return true;
+            if (!(sender instanceof Player player)) { sender.sendMessage("§cТолько из игры."); return true; }
+            player.getScheduler().run(plugin, task -> setGiftChest(player), () -> {});
+            return true;
+        }
+        // --- giftchest clear ---
+        if (args.length == 3 && args[0].equalsIgnoreCase("tree")
+                && args[1].equalsIgnoreCase("giftchest") && args[2].equalsIgnoreCase("clear")) {
+            if (!requireAdmin(sender)) return true;
+            Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+                plugin.getConfig().set("newyear.gift-chest.set", false);
+                plugin.saveConfigAsync();
+                settings = readSettings();
+                if (giftChestDisplay != null && giftChestDisplay.isValid()) giftChestDisplay.remove();
+                send(sender, "§aСундук-подарок сброшен.");
+            });
+            return true;
+        }
+
+        sender.sendMessage("§e/ny tree set|remove|radius <n>|giftblock set|clear|exact <true|false>|giftchest set|clear | reload | info | stats");
         return true;
     }
 
@@ -120,14 +207,30 @@ public final class NewYearManager implements Listener, TabExecutor {
         if (args.length == 1) {
             String prefix = args[0].toLowerCase(Locale.ROOT);
             return List.of("tree", "reload", "info", "stats").stream()
-                    .filter(option -> option.startsWith(prefix))
-                    .filter(option -> option.equals("info") || option.equals("stats")
-                            || sender.hasPermission(RytiniuPlugin.ADMIN_PERMISSION))
+                    .filter(o -> o.startsWith(prefix))
+                    .filter(o -> o.equals("info") || o.equals("stats") || sender.hasPermission(RytiniuPlugin.ADMIN_PERMISSION))
                     .toList();
         }
         if (args.length == 2 && args[0].equalsIgnoreCase("tree")
                 && sender.hasPermission(RytiniuPlugin.ADMIN_PERMISSION)) {
-            return "set".startsWith(args[1].toLowerCase(Locale.ROOT)) ? List.of("set") : List.of();
+            String prefix = args[1].toLowerCase(Locale.ROOT);
+            return List.of("set", "remove", "radius", "giftblock", "giftchest").stream()
+                    .filter(o -> o.startsWith(prefix)).toList();
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("tree")
+                && args[1].equalsIgnoreCase("radius")
+                && sender.hasPermission(RytiniuPlugin.ADMIN_PERMISSION)) {
+            return List.of("1", "3", "5", "10", "15", "20");
+        }
+        if (args.length == 3 && args[0].equalsIgnoreCase("tree")
+                && (args[1].equalsIgnoreCase("giftblock") || args[1].equalsIgnoreCase("giftchest"))
+                && sender.hasPermission(RytiniuPlugin.ADMIN_PERMISSION)) {
+            return List.of("set", "clear", "exact");
+        }
+        if (args.length == 4 && args[0].equalsIgnoreCase("tree")
+                && args[1].equalsIgnoreCase("giftblock") && args[2].equalsIgnoreCase("exact")
+                && sender.hasPermission(RytiniuPlugin.ADMIN_PERMISSION)) {
+            return List.of("true", "false");
         }
         return List.of();
     }
@@ -157,10 +260,8 @@ public final class NewYearManager implements Listener, TabExecutor {
                 || !isProtected(event.getBlock().getLocation(), current)) return;
         event.setCancelled(true);
         Player igniter = event.getPlayer();
-        if (igniter != null) {
-            igniter.getScheduler().run(plugin,
-                    task -> igniter.sendMessage("§cНельзя поджигать ёлку!"), () -> {});
-        }
+        if (igniter != null) igniter.getScheduler().run(plugin,
+                task -> igniter.sendMessage("§cНельзя поджигать ёлку!"), () -> {});
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -174,10 +275,8 @@ public final class NewYearManager implements Listener, TabExecutor {
         if (attackerPosition == null || victimPosition == null || !isProtected(victimPosition, current)
                 || !isProtected(attackerPosition, current)) return;
         event.setCancelled(true);
-        victim.getScheduler().run(plugin,
-                task -> victim.sendMessage("§cНельзя драться возле ёлки!"), () -> {});
-        attacker.getScheduler().run(plugin,
-                task -> attacker.sendMessage("§cНельзя драться возле ёлки!"), () -> {});
+        victim.getScheduler().run(plugin, task -> victim.sendMessage("§cНельзя драться возле ёлки!"), () -> {});
+        attacker.getScheduler().run(plugin, task -> attacker.sendMessage("§cНельзя драться возле ёлки!"), () -> {});
     }
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
@@ -187,7 +286,35 @@ public final class NewYearManager implements Listener, TabExecutor {
         if (!current.enabled() || !current.tree().set()) return;
         Block clicked = event.getClickedBlock();
         Location clickedLocation = clicked.getLocation();
-        if (!isTreeClick(clicked, clickedLocation, current)) return;
+
+        // Сундук-подарок
+        if (current.giftChest().set()
+                && clickedLocation.getBlockX() == current.giftChest().x()
+                && clickedLocation.getBlockY() == current.giftChest().y()
+                && clickedLocation.getBlockZ() == current.giftChest().z()) {
+            if (event.getAction().isRightClick()) {
+                event.setCancelled(true);
+                Player player = event.getPlayer();
+                player.getScheduler().run(plugin, task -> claimGift(player), () -> {});
+            }
+            return;
+        }
+
+        // Блок-подарок
+        if (current.giftBlock().set()) {
+            if (!isGiftBlock(clicked, clickedLocation, current)) {
+                if (current.giftBlock().exactOnly()) {
+                    event.setCancelled(true);
+                    Player player = event.getPlayer();
+                    player.getScheduler().run(plugin, task ->
+                            player.sendMessage(LEGACY.deserialize(current.messages().wrongBlock())), () -> {});
+                }
+                return;
+            }
+        } else {
+            if (!isTreeClick(clicked, clickedLocation, current)) return;
+        }
+
         if (!current.protection().interact()) {
             event.setCancelled(true);
             event.getPlayer().sendMessage("§cВзаимодействие с ёлкой отключено.");
@@ -224,12 +351,10 @@ public final class NewYearManager implements Listener, TabExecutor {
     }
 
     private void setTree(Player player) {
-        NewYearSettings current = settings;
         Location location = player.getLocation();
         World world = location.getWorld();
         TreePosition tree = new TreePosition(world.getName(), location.getBlockX(),
                 location.getBlockY(), location.getBlockZ(), true);
-        buildTree(world, tree, current.treeBuild());
         Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
             plugin.getConfig().set("newyear.tree.world", tree.world());
             plugin.getConfig().set("newyear.tree.x", tree.x());
@@ -244,56 +369,67 @@ public final class NewYearManager implements Listener, TabExecutor {
         });
     }
 
-    private void buildTree(World world, TreePosition tree, TreeBuild build) {
-        Material trunk = build.trunk();
-        Material leaves = build.leaves();
-        List<Material> decorations = build.decorations().stream()
-                .toList();
-        Material star = build.star();
-        int height = build.height();
-        for (int level = 0; level < height; level++) {
-            int y = tree.y() + level;
-            scheduleBlock(world, tree.x(), y, tree.z(), trunk);
-            if (level > 0) {
-                int radius = Math.max(0, (height - level) / 2);
-                for (int dx = -radius; dx <= radius; dx++) {
-                    for (int dz = -radius; dz <= radius; dz++) {
-                        if (Math.max(Math.abs(dx), Math.abs(dz)) > radius) continue;
-                        if (dx == 0 && dz == 0) continue;
-                        scheduleBlock(world, tree.x() + dx, y, tree.z() + dz, leaves);
-                    }
-                }
-            }
-        }
-        int[] decorationLevels = {3, 5, 7};
-        for (int i = 0; i < decorationLevels.length; i++) {
-            int level = decorationLevels[i];
-            if (level >= height || decorations.isEmpty()) continue;
-            int radius = Math.max(1, (height - level) / 2);
-            scheduleBlock(world, tree.x() + radius, tree.y() + level, tree.z(), decorations.get(i % decorations.size()));
-            scheduleBlock(world, tree.x() - radius, tree.y() + level, tree.z(), decorations.get(i % decorations.size()));
-            scheduleBlock(world, tree.x(), tree.y() + level, tree.z() + radius, decorations.get(i % decorations.size()));
-            scheduleBlock(world, tree.x(), tree.y() + level, tree.z() - radius, decorations.get(i % decorations.size()));
-        }
-        scheduleBlock(world, tree.x(), tree.y() + height, tree.z(), star);
-        for (int dx = -2; dx <= 2; dx++) {
-            for (int dz = -2; dz <= 2; dz++) {
-                if (Math.max(Math.abs(dx), Math.abs(dz)) != 2) continue;
-                scheduleBlock(world, tree.x() + dx, tree.y(), tree.z() + dz, Material.SNOW_BLOCK);
-            }
-        }
-    }
-
-    private void scheduleBlock(World world, int x, int y, int z, Material material) {
-        Location target = new Location(world, x, y, z);
-        Bukkit.getRegionScheduler().run(plugin, target, task -> {
-            if (y < world.getMinHeight() || y >= world.getMaxHeight()) return;
-            Block block = world.getBlockAt(x, y, z);
-            if (block.isEmpty() || block.isPassable() || block.getBlockData() instanceof Leaves) {
-                block.setType(material, false);
-            }
+    private void setGiftBlock(Player player) {
+        Block target = player.getTargetBlockExact(10);
+        if (target == null) { player.sendMessage("§cНаведись на блок в радиусе 10."); return; }
+        Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+            plugin.getConfig().set("newyear.tree.gift-block.set", true);
+            plugin.getConfig().set("newyear.tree.gift-block.world", target.getWorld().getName());
+            plugin.getConfig().set("newyear.tree.gift-block.x", target.getX());
+            plugin.getConfig().set("newyear.tree.gift-block.y", target.getY());
+            plugin.getConfig().set("newyear.tree.gift-block.z", target.getZ());
+            plugin.getConfig().set("newyear.tree.gift-block.material", target.getType().name());
+            plugin.getConfig().set("newyear.tree.gift-block.exact-only", true);
+            plugin.saveConfigAsync();
+            settings = readSettings();
+            send(player, "§aБлок-подарок: " + target.getType()
+                    + " на " + target.getX() + ", " + target.getY() + ", " + target.getZ());
         });
     }
+
+    private void setGiftChest(Player player) {
+        Block target = player.getTargetBlockExact(10);
+        if (target == null) { player.sendMessage("§cНаведись на блок в радиусе 10."); return; }
+        Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
+            plugin.getConfig().set("newyear.gift-chest.set", true);
+            plugin.getConfig().set("newyear.gift-chest.world", target.getWorld().getName());
+            plugin.getConfig().set("newyear.gift-chest.x", target.getX());
+            plugin.getConfig().set("newyear.gift-chest.y", target.getY());
+            plugin.getConfig().set("newyear.gift-chest.z", target.getZ());
+            plugin.saveConfigAsync();
+            settings = readSettings();
+            spawnGiftChest();
+            send(player, "§aСундук-подарок: " + target.getX() + ", " + target.getY() + ", " + target.getZ());
+        });
+    }
+
+   private void spawnGiftChest() {
+    NewYearSettings current = settings;
+    if (giftChestDisplay != null && giftChestDisplay.isValid()) giftChestDisplay.remove();
+    if (!current.giftChest().set()) return;
+    
+    World world = Bukkit.getWorld(current.giftChest().world());
+    if (world == null) return;
+    
+    Location loc = new Location(world, current.giftChest().x(),
+            current.giftChest().y(), current.giftChest().z());
+
+    // Оборачиваем в RegionScheduler — это исправит краш
+    plugin.getServer().getRegionScheduler().run(plugin, loc, task -> {
+        world.getChunkAt(loc).load();
+        Block block = loc.getBlock();
+        if (block.getType() != Material.CHEST) block.setType(Material.CHEST);
+        
+        giftChestDisplay = world.spawn(loc.clone().add(0.5, 1.2, 0.5), ItemDisplay.class, entity -> {
+            entity.setItemStack(new ItemStack(Material.RED_DYE));
+            entity.setBillboard(Display.Billboard.CENTER);
+            entity.setViewRange(16f);
+            entity.setTransformation(new Transformation(
+                    new Vector3f(0, 0, 0), new Quaternionf(),
+                    new Vector3f(0.7f, 0.7f, 0.7f), new Quaternionf()));
+        });
+    });
+}
 
     private void claimGift(Player player) {
         NewYearSettings current = settings;
@@ -328,9 +464,7 @@ public final class NewYearManager implements Listener, TabExecutor {
 
     private void checkNewDay() {
         boolean changed;
-        synchronized (progressLock) {
-            changed = rollDateIfNeeded(LocalDate.now(MOSCOW), true);
-        }
+        synchronized (progressLock) { changed = rollDateIfNeeded(LocalDate.now(MOSCOW), true); }
         if (changed) savePlayerData();
     }
 
@@ -352,17 +486,11 @@ public final class NewYearManager implements Listener, TabExecutor {
     }
 
     private void updateParticles() {
-        if (particleTask != null) {
-            particleTask.cancel();
-            particleTask = null;
-        }
+        if (particleTask != null) { particleTask.cancel(); particleTask = null; }
         NewYearSettings current = settings;
         if (!current.enabled() || !current.tree().set() || !current.particles().enabled()) return;
         World world = Bukkit.getWorld(current.tree().world());
-        if (world == null) {
-            plugin.getLogger().warning("New Year tree world not found: " + current.tree().world());
-            return;
-        }
+        if (world == null) { plugin.getLogger().warning("New Year tree world not found: " + current.tree().world()); return; }
         Location anchor = new Location(world, current.tree().x(), current.tree().y(), current.tree().z());
         particleTask = Bukkit.getRegionScheduler().runAtFixedRate(plugin, anchor, task -> {
             NewYearSettings live = settings;
@@ -381,6 +509,22 @@ public final class NewYearManager implements Listener, TabExecutor {
                         particleTask -> world.spawnParticle(particle, particleLocation, 1, 0, 0, 0, 0));
             }
         }, 20L, 20L);
+    }
+
+    private boolean isGiftBlock(Block block, Location location, NewYearSettings current) {
+        GiftBlock gift = current.giftBlock();
+        if (!gift.set()) return false;
+        if (!isTreeWorld(location, current.tree())) return false;
+        if (gift.exactOnly()) {
+            return location.getBlockX() == gift.x()
+                    && location.getBlockY() == gift.y()
+                    && location.getBlockZ() == gift.z()
+                    && (gift.material() == Material.AIR || block.getType() == gift.material());
+        }
+        double dx = location.getX() - current.tree().x();
+        double dy = location.getY() - current.tree().y();
+        double dz = location.getZ() - current.tree().z();
+        return dx * dx + dy * dy + dz * dz <= current.protection().radius() * current.protection().radius();
     }
 
     private boolean isTreeClick(Block block, Location location, NewYearSettings current) {
@@ -405,9 +549,7 @@ public final class NewYearManager implements Listener, TabExecutor {
     }
 
     private boolean isProtected(double x, double y, double z, TreePosition tree, int radius) {
-        double dx = x - tree.x();
-        double dy = y - tree.y();
-        double dz = z - tree.z();
+        double dx = x - tree.x(); double dy = y - tree.y(); double dz = z - tree.z();
         return dx * dx + dy * dy + dz * dz <= radius * radius;
     }
 
@@ -417,42 +559,38 @@ public final class NewYearManager implements Listener, TabExecutor {
 
     private void cachePosition(Player player, Location location) {
         NewYearSettings current = settings;
-        if (!current.enabled() || current.protection().pvp()
-                || !isTreeWorld(location, current.tree())) {
-            playerPositions.remove(player.getUniqueId());
-            return;
+        if (!current.enabled() || current.protection().pvp() || !isTreeWorld(location, current.tree())) {
+            playerPositions.remove(player.getUniqueId()); return;
         }
         double dx = location.getX() - current.tree().x();
         double dy = location.getY() - current.tree().y();
         double dz = location.getZ() - current.tree().z();
-        if (dx * dx + dy * dy + dz * dz > 100.0 * 100.0) {
-            playerPositions.remove(player.getUniqueId());
-            return;
-        }
+        if (dx * dx + dy * dy + dz * dz > 100.0 * 100.0) { playerPositions.remove(player.getUniqueId()); return; }
         playerPositions.put(player.getUniqueId(), new PlayerPosition(
                 location.getWorld().getName(), location.getX(), location.getY(), location.getZ()));
     }
 
     private void sendInfo(CommandSender sender) {
         NewYearSettings current = settings;
-        if (!current.tree().set()) {
-            send(sender, current.messages().treeNotSet());
-            return;
-        }
+        if (!current.tree().set()) { send(sender, current.messages().treeNotSet()); return; }
         int count;
-        synchronized (progressLock) {
-            count = todayCount;
-        }
+        synchronized (progressLock) { count = todayCount; }
         TreePosition tree = current.tree();
+        String giftInfo = current.giftBlock().set()
+                ? "§7Блок-подарок: §f" + current.giftBlock().material()
+                  + " §7на §f" + current.giftBlock().x() + ", " + current.giftBlock().y() + ", " + current.giftBlock().z()
+                  + (current.giftBlock().exactOnly() ? " §7(только он)" : " §7(зона)")
+                : "§7Блок-подарок: §fне задан (клик по листве/звезде)";
+        String chestInfo = current.giftChest().set()
+                ? "§7Сундук-подарок: §f" + current.giftChest().x() + ", " + current.giftChest().y() + ", " + current.giftChest().z()
+                : "§7Сундук-подарок: §fне задан";
         send(sender, "§eСегодня ёлку нажали §a" + count + " §eигроков. Ёлка: §b"
                 + tree.world() + " " + tree.x() + " " + tree.y() + " " + tree.z());
+        send(sender, giftInfo);
+        send(sender, chestInfo);
     }
 
-    private long getTotalGifts() {
-        synchronized (progressLock) {
-            return totalGifts;
-        }
-    }
+    private long getTotalGifts() { synchronized (progressLock) { return totalGifts; } }
 
     private void loadPlayerData() {
         org.bukkit.configuration.file.YamlConfiguration yaml =
@@ -467,18 +605,12 @@ public final class NewYearManager implements Listener, TabExecutor {
         }
         for (String id : yaml.getConfigurationSection("newyear.last-claims") == null
                 ? Set.<String>of() : yaml.getConfigurationSection("newyear.last-claims").getKeys(false)) {
-            try {
-                lastClaims.put(UUID.fromString(id), yaml.getLong("newyear.last-claims." + id));
-            } catch (IllegalArgumentException exception) {
-                plugin.getLogger().warning("Ignoring invalid UUID in playerdata.yml: " + id);
-            }
+            try { lastClaims.put(UUID.fromString(id), yaml.getLong("newyear.last-claims." + id)); }
+            catch (IllegalArgumentException exception) { plugin.getLogger().warning("Ignoring invalid UUID in playerdata.yml: " + id); }
         }
         for (String id : yaml.getStringList("newyear.claimed-today")) {
-            try {
-                claimedToday.add(UUID.fromString(id));
-            } catch (IllegalArgumentException exception) {
-                plugin.getLogger().warning("Ignoring invalid daily UUID in playerdata.yml: " + id);
-            }
+            try { claimedToday.add(UUID.fromString(id)); }
+            catch (IllegalArgumentException exception) { plugin.getLogger().warning("Ignoring invalid daily UUID in playerdata.yml: " + id); }
         }
         todayCount = claimedToday.size();
         if (progressDate.isBefore(LocalDate.now(MOSCOW))) {
@@ -493,18 +625,11 @@ public final class NewYearManager implements Listener, TabExecutor {
     }
 
     private void savePlayerData() {
-        long gifts;
-        LocalDate date;
-        Set<String> claimsToday;
-        Map<UUID, Long> claims;
-        boolean boosted;
+        long gifts; LocalDate date; Set<String> claimsToday; Map<UUID, Long> claims; boolean boosted;
         synchronized (progressLock) {
-            gifts = totalGifts;
-            date = progressDate;
-            claimsToday = claimedToday.stream().map(UUID::toString)
-                    .collect(java.util.stream.Collectors.toUnmodifiableSet());
-            claims = new HashMap<>(lastClaims);
-            boosted = boostedToday;
+            gifts = totalGifts; date = progressDate;
+            claimsToday = claimedToday.stream().map(UUID::toString).collect(java.util.stream.Collectors.toUnmodifiableSet());
+            claims = new HashMap<>(lastClaims); boosted = boostedToday;
         }
         org.bukkit.configuration.file.YamlConfiguration yaml =
                 new org.bukkit.configuration.file.YamlConfiguration();
@@ -512,9 +637,7 @@ public final class NewYearManager implements Listener, TabExecutor {
         yaml.set("newyear.current-date", date.toString());
         yaml.set("newyear.claimed-today", claimsToday);
         yaml.set("newyear.boosted-today", boosted);
-        for (Map.Entry<UUID, Long> entry : claims.entrySet()) {
-            yaml.set("newyear.last-claims." + entry.getKey(), entry.getValue());
-        }
+        for (Map.Entry<UUID, Long> entry : claims.entrySet()) yaml.set("newyear.last-claims." + entry.getKey(), entry.getValue());
         plugin.getAsyncConfigSaver().saveYamlAsync(playerDataFile, yaml);
     }
 
@@ -529,10 +652,10 @@ public final class NewYearManager implements Listener, TabExecutor {
                 config.getString("newyear.messages.no-permission", NO_PERMISSION),
                 config.getString("newyear.messages.gift-received", "§aВы получили подарок от Ёлки! Возвращайтесь завтра!"),
                 config.getString("newyear.messages.already-claimed", "§cВы уже получали подарок сегодня. Возвращайтесь завтра!"),
-                config.getString("newyear.messages.tree-set", "§aЁлка успешно установлена на координатах {x}, {y}, {z}!"),
-                config.getString("newyear.messages.tree-not-set", "§cЁлка не установлена. Используйте /ny tree set."),
-                config.getString("newyear.messages.progress",
-                        "§eСегодня ёлку нажали {count} игроков! Завтра подарки будут {quality}!"));
+                config.getString("newyear.messages.tree-set", "§aЁлка установлена на {x}, {y}, {z}!"),
+                config.getString("newyear.messages.tree-not-set", "§cЁлка не установлена. /ny tree set."),
+                config.getString("newyear.messages.progress", "§eЁлку нажали {count}. Завтра подарки {quality}!"),
+                config.getString("newyear.messages.wrong-block", "§cКликни по звезде на макушке ёлки!"));
         ParticleSettings particles = new ParticleSettings(config.getBoolean("newyear.particles.enabled", true),
                 particle(config.getString("newyear.particles.type", "SNOWFLAKE")),
                 Math.max(0, Math.min(100, config.getInt("newyear.particles.count", 5))),
@@ -542,14 +665,27 @@ public final class NewYearManager implements Listener, TabExecutor {
                 config.getBoolean("newyear.protection.ignite-fire", false),
                 config.getBoolean("newyear.protection.pvp", false),
                 config.getBoolean("newyear.protection.interact", true), radius);
-        TreeBuild treeBuild = new TreeBuild(Math.max(4, Math.min(20,
-                config.getInt("newyear.tree-build.height", 10))),
+        TreeBuild treeBuild = new TreeBuild(Math.max(4, Math.min(20, config.getInt("newyear.tree-build.height", 10))),
                 blockMaterial(config.getString("newyear.tree-build.trunk", "SPRUCE_LOG"), Material.SPRUCE_LOG),
                 blockMaterial(config.getString("newyear.tree-build.leaves", "SPRUCE_LEAVES"), Material.SPRUCE_LEAVES),
                 config.getStringList("newyear.tree-build.decorations").stream()
                         .map(value -> blockMaterial(value, Material.GLOWSTONE)).toList(),
                 blockMaterial(config.getString("newyear.tree-build.star", "END_ROD"), Material.END_ROD));
-        return new NewYearSettings(enabled, tree, protection, particles, treeBuild, messages,
+        GiftBlock giftBlock = new GiftBlock(
+                config.getBoolean("newyear.tree.gift-block.set", false),
+                config.getString("newyear.tree.gift-block.world", "world"),
+                config.getInt("newyear.tree.gift-block.x", 0),
+                config.getInt("newyear.tree.gift-block.y", 0),
+                config.getInt("newyear.tree.gift-block.z", 0),
+                material(config.getString("newyear.tree.gift-block.material", "END_ROD"), Material.END_ROD),
+                config.getBoolean("newyear.tree.gift-block.exact-only", true));
+        GiftChest giftChest = new GiftChest(
+                config.getBoolean("newyear.gift-chest.set", false),
+                config.getString("newyear.gift-chest.world", "world"),
+                config.getInt("newyear.gift-chest.x", 0),
+                config.getInt("newyear.gift-chest.y", 0),
+                config.getInt("newyear.gift-chest.z", 0));
+        return new NewYearSettings(enabled, tree, protection, particles, treeBuild, giftBlock, giftChest, messages,
                 readRewards("newyear.rewards.default"), readRewards("newyear.rewards.boosted"));
     }
 
@@ -575,11 +711,8 @@ public final class NewYearManager implements Listener, TabExecutor {
     }
 
     private void send(CommandSender sender, String message) {
-        if (sender instanceof Player player) {
-            player.getScheduler().run(plugin, task -> player.sendMessage(LEGACY.deserialize(message)), () -> {});
-        } else {
-            sender.sendMessage(LEGACY.deserialize(message));
-        }
+        if (sender instanceof Player player) player.getScheduler().run(plugin, task -> player.sendMessage(LEGACY.deserialize(message)), () -> {});
+        else sender.sendMessage(LEGACY.deserialize(message));
     }
 
     private boolean requireAdmin(CommandSender sender) {
@@ -590,9 +723,8 @@ public final class NewYearManager implements Listener, TabExecutor {
 
     private static String format(String input, Map<String, String> replacements) {
         String output = input;
-        for (Map.Entry<String, String> entry : replacements.entrySet()) {
+        for (Map.Entry<String, String> entry : replacements.entrySet())
             output = output.replace("{" + entry.getKey() + "}", entry.getValue());
-        }
         return output;
     }
 
@@ -608,11 +740,8 @@ public final class NewYearManager implements Listener, TabExecutor {
 
     private static int number(@Nullable Object value, int fallback) {
         if (value instanceof Number number) return number.intValue();
-        try {
-            return value == null ? fallback : Integer.parseInt(value.toString());
-        } catch (NumberFormatException exception) {
-            return fallback;
-        }
+        try { return value == null ? fallback : Integer.parseInt(value.toString()); }
+        catch (NumberFormatException exception) { return fallback; }
     }
 
     private static Particle particle(String value) {
@@ -630,13 +759,16 @@ public final class NewYearManager implements Listener, TabExecutor {
     private record PlayerPosition(String world, double x, double y, double z) {}
     private record Reward(Material material, int amountMin, int amountMax, int chance) {}
     private record Messages(String noPermission, String giftReceived, String alreadyClaimed, String treeSet,
-                            String treeNotSet, String progress) {}
+                            String treeNotSet, String progress, String wrongBlock) {}
     private record ParticleSettings(boolean enabled, Particle type, int count, int radius) {}
     private record Protection(boolean breakBlocks, boolean placeBlocks, boolean igniteFire, boolean pvp,
                               boolean interact, int radius) {}
     private record TreeBuild(int height, Material trunk, Material leaves, List<Material> decorations,
                              Material star) {}
+    private record GiftBlock(boolean set, String world, int x, int y, int z, Material material, boolean exactOnly) {}
+    private record GiftChest(boolean set, String world, int x, int y, int z) {}
     private record NewYearSettings(boolean enabled, TreePosition tree, Protection protection,
-                                   ParticleSettings particles, TreeBuild treeBuild, Messages messages,
+                                   ParticleSettings particles, TreeBuild treeBuild, GiftBlock giftBlock,
+                                   GiftChest giftChest, Messages messages,
                                    List<Reward> defaultRewards, List<Reward> boostedRewards) {}
 }

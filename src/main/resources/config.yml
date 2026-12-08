@@ -15,6 +15,31 @@ loot:
     sky: WHEEL
     dark: CARDS
     ancient: WORLD
+  require-key:
+    sky: false
+    dark: false
+    ancient: false
+  world-animation:
+    enabled: true
+    max-concurrent: 20
+    duration-ticks: 200
+    orbit-count: 8
+    radius: 3.0
+    max-distance: 14.0
+    item-scale: 1.8
+    interpolation-ticks: 4
+    distance: 4.5
+    height-offset: 1.2
+    styles:
+      sky: ORBIT
+      dark: CARDS
+      ancient: CINEMATIC
+
+test-arena:
+  world: world
+  x: 0
+  y: 100
+  z: 0
 
 newyear:
   enabled: true
@@ -25,6 +50,20 @@ newyear:
     z: 0
     set: false
     radius: 5
+    gift-block:
+      set: false
+      world: world
+      x: 0
+      y: 0
+      z: 0
+      material: END_ROD
+      exact-only: true
+  gift-chest:
+    set: false
+    world: world
+    x: 0
+    y: 0
+    z: 0
   messages:
     no-permission: "§cУ вас нет прав."
     gift-received: "§aВы получили подарок от Ёлки! Возвращайтесь завтра!"
@@ -32,6 +71,7 @@ newyear:
     tree-set: "§aЁлка успешно установлена на координатах {x}, {y}, {z}!"
     tree-not-set: "§cЁлка не установлена. Используйте /ny tree set."
     progress: "§eСегодня ёлку нажали {count} игроков! Завтра подарки будут {quality}!"
+    wrong-block: "§cКликни по звезде на макушке ёлки!"
   particles:
     enabled: true
     type: SNOWFLAKE
@@ -77,7 +117,6 @@ newyear:
         amount-max: 1
         chance: 5
   protection:
-    # false запрещает действие в зоне ёлки; interact: true разрешает клик для подарка.
     break-blocks: false
     place-blocks: false
     ignite-fire: false
@@ -91,5 +130,4 @@ newyear:
       - GOLD_BLOCK
       - REDSTONE_BLOCK
       - GLOWSTONE
-    # NETHER_STAR не является блоком; END_ROD используется как блок-звезда на макушке.
     star: END_ROD

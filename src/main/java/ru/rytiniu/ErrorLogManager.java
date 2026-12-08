@@ -1,6 +1,7 @@
 package ru.rytiniu;
 
 import java.io.BufferedReader;
+import java.io.BufferedWriter;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.io.StringWriter;
@@ -21,6 +22,7 @@ import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.logging.Level;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
@@ -41,6 +43,7 @@ import org.jetbrains.annotations.NotNull;
 public final class ErrorLogManager implements Listener {
     private static final int PAGE_SIZE = 45;
     private static final int MAX_RECENT_ERRORS = 500;
+    private static final int FLUSH_EVERY = 50;
     private static final DateTimeFormatter DISPLAY_TIME =
             DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")
                     .withZone(ZoneId.systemDefault());
@@ -57,6 +60,12 @@ public final class ErrorLogManager implements Listener {
     private final Map<String, Long> countsByItem = new HashMap<>();
     private long totalErrors;
 
+    // Буферизованная запись: держим открытый writer и flush'им пачками,
+    // чтобы не открывать/закрывать файл на каждую ошибку.
+    private final Object writerLock = new Object();
+    private BufferedWriter logWriter;
+    private final AtomicInteger pendingWrites = new AtomicInteger();
+
     public ErrorLogManager(RytiniuPlugin plugin) {
         this.plugin = plugin;
         this.logFile = plugin.getDataFolder().toPath().resolve("errors.log");
@@ -70,6 +79,7 @@ public final class ErrorLogManager implements Listener {
             return;
         }
 
+        long startNanos = System.nanoTime();
         try {
             handler.run();
         } catch (RuntimeException exception) {
@@ -81,6 +91,14 @@ public final class ErrorLogManager implements Listener {
                                 + "». Она сохранена в errors.log.");
                     }
                 }, () -> {});
+            }
+        } finally {
+            long elapsedNanos = System.nanoTime() - startNanos;
+            // Диагностика «тяжёлых» предметов: если обработчик занял > 5 мс — пишем warning.
+            if (elapsedNanos > 5_000_000L) {
+                plugin.getLogger().warning("Slow item action: item=" + itemId
+                        + ", action=" + action
+                        + ", took " + (elapsedNanos / 1_000_000.0) + " ms");
             }
         }
     }
@@ -114,6 +132,18 @@ public final class ErrorLogManager implements Listener {
         } catch (InterruptedException exception) {
             writer.shutdownNow();
             Thread.currentThread().interrupt();
+        }
+        synchronized (writerLock) {
+            if (logWriter != null) {
+                try {
+                    logWriter.flush();
+                    logWriter.close();
+                } catch (IOException exception) {
+                    plugin.getLogger().log(Level.SEVERE,
+                            "Could not close error log writer", exception);
+                }
+                logWriter = null;
+            }
         }
     }
 
@@ -174,9 +204,18 @@ public final class ErrorLogManager implements Listener {
                 escape(record.message()),
                 escape(record.stackTrace())) + System.lineSeparator();
         try {
-            Files.createDirectories(logFile.getParent());
-            Files.writeString(logFile, line, StandardCharsets.UTF_8,
-                    StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+            synchronized (writerLock) {
+                if (logWriter == null) {
+                    Files.createDirectories(logFile.getParent());
+                    logWriter = Files.newBufferedWriter(logFile, StandardCharsets.UTF_8,
+                            StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+                }
+                logWriter.write(line);
+                if (pendingWrites.incrementAndGet() >= FLUSH_EVERY) {
+                    logWriter.flush();
+                    pendingWrites.set(0);
+                }
+            }
         } catch (IOException exception) {
             plugin.getLogger().log(Level.SEVERE,
                     "Could not write item error to " + logFile, exception);

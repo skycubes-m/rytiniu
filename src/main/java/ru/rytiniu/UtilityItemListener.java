@@ -29,7 +29,8 @@ import org.bukkit.persistence.PersistentDataType;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 
 final class UtilityItemListener implements Listener {
-    private static final int MAX_ORE_MARKERS = 64;
+    private static final int MAX_ORE_MARKERS = 16;
+    private static final int MINER_SCAN_RADIUS = 6;
     private static final Set<Material> CROPS = EnumSet.of(
             Material.WHEAT, Material.CARROTS, Material.POTATOES, Material.BEETROOTS, Material.NETHER_WART
     );
@@ -42,9 +43,14 @@ final class UtilityItemListener implements Listener {
     );
     private final RytiniuPlugin plugin;
 
-    UtilityItemListener(RytiniuPlugin plugin) {
-        this.plugin = plugin;
+    UtilityItemListener(RytiniuPlugin plugin) { this.plugin = plugin; }
+
+    private int cd(String id, int fallback) {
+        int value = plugin.getItemSettingsManager().cooldown(id);
+        return value > 0 ? value : fallback;
     }
+
+    private boolean disabled(String id) { return !plugin.getItemSettingsManager().enabled(id); }
 
     @EventHandler
     public void onUse(PlayerInteractEvent event) {
@@ -72,9 +78,11 @@ final class UtilityItemListener implements Listener {
             player.openInventory(Bukkit.createInventory(player, InventoryType.BREWING));
         } else if (data.has(UtilityItems.GARDEN_SICKLE_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
+            if (disabled("garden_sickle")) { player.sendMessage("§cПредмет отключён."); return; }
             harvestCrops(player, item);
         } else if (data.has(UtilityItems.MINER_SCANNER_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
+            if (disabled("miner_scanner")) { player.sendMessage("§cПредмет отключён."); return; }
             scanOres(player);
         } else if (data.has(UtilityItems.EXPERIENCE_CRYSTAL_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
@@ -83,7 +91,8 @@ final class UtilityItemListener implements Listener {
             player.getWorld().playSound(player.getLocation(), "minecraft:entity.experience_orb.pickup", 1.0f, 0.8f);
         } else if (data.has(UtilityItems.WEATHER_VANE_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
-            if (!plugin.getCooldownManager().tryUse(player, "weather_vane", 600)) return;
+            if (disabled("weather_vane")) { player.sendMessage("§cПредмет отключён."); return; }
+            if (!plugin.getCooldownManager().tryUse(player, "weather_vane", cd("weather_vane", 600))) return;
             World world = player.getWorld();
             Bukkit.getGlobalRegionScheduler().run(plugin, task -> cycleWeather(world));
         } else if (data.has(UtilityItems.CAMP_MARKER_KEY, PersistentDataType.BYTE)) {
@@ -117,7 +126,7 @@ final class UtilityItemListener implements Listener {
     }
 
     private void harvestCrops(Player player, ItemStack tool) {
-        if (!plugin.getCooldownManager().tryUse(player, "garden_sickle", 40)) return;
+        if (!plugin.getCooldownManager().tryUse(player, "garden_sickle", cd("garden_sickle", 40))) return;
         Location center = player.getLocation().clone();
         World world = center.getWorld();
         if (world == null) return;
@@ -128,40 +137,34 @@ final class UtilityItemListener implements Listener {
         ConcurrentLinkedQueue<ItemStack> drops = new ConcurrentLinkedQueue<>();
         AtomicInteger harvested = new AtomicInteger();
 
-        scheduleChunkArea(world, centerX, centerY, centerZ, 4, area -> {
-            for (int x = area.minX; x <= area.maxX; x++) {
-                for (int y = Math.max(world.getMinHeight(), centerY - 1);
-                     y <= Math.min(world.getMaxHeight() - 1, centerY + 1); y++) {
-                    for (int z = area.minZ; z <= area.maxZ; z++) {
-                        Block block = world.getBlockAt(x, y, z);
-                        if (!CROPS.contains(block.getType())
-                                || !(block.getBlockData() instanceof Ageable crop)
-                                || crop.getAge() < crop.getMaximumAge()) continue;
-                        for (ItemStack drop : block.getDrops(toolSnapshot.clone())) {
-                            drops.add(drop.clone());
-                        }
-                        crop.setAge(0);
-                        block.setBlockData(crop);
-                        harvested.incrementAndGet();
+        FoliaBlockScanner.scanCube(plugin, world,
+                centerX - 4, centerX + 4,
+                centerY - 1, centerY + 1,
+                centerZ - 4, centerZ + 4,
+                centerY,
+                block -> {
+                    if (!CROPS.contains(block.getType())
+                            || !(block.getBlockData() instanceof Ageable crop)
+                            || crop.getAge() < crop.getMaximumAge()) return;
+                    for (ItemStack drop : block.getDrops(toolSnapshot.clone())) drops.add(drop.clone());
+                    crop.setAge(0);
+                    block.setBlockData(crop);
+                    harvested.incrementAndGet();
+                },
+                () -> player.getScheduler().run(plugin, task -> {
+                    if (!player.isOnline()) return;
+                    ItemStack drop;
+                    while ((drop = drops.poll()) != null) {
+                        player.getInventory().addItem(drop).values().forEach(leftover ->
+                                player.getWorld().dropItemNaturally(player.getLocation(), leftover));
                     }
-                }
-            }
-        }, () -> player.getScheduler().run(plugin, task -> {
-            if (!player.isOnline()) return;
-            ItemStack drop;
-            while ((drop = drops.poll()) != null) {
-                player.getInventory().addItem(drop).values().forEach(leftover ->
-                        player.getWorld().dropItemNaturally(player.getLocation(), leftover));
-            }
-            int count = harvested.get();
-            player.sendMessage(count == 0
-                    ? "§7Рядом нет созревших культур."
-                    : "§aСобрано грядок: " + count);
-        }, () -> dropItems(world, center, drops)));
+                    int count = harvested.get();
+                    player.sendMessage(count == 0 ? "§7Рядом нет созревших культур." : "§aСобрано грядок: " + count);
+                }, () -> dropItems(world, center, drops)));
     }
 
     private void scanOres(Player player) {
-        if (!plugin.getCooldownManager().tryUse(player, "miner_scanner", 100)) return;
+        if (!plugin.getCooldownManager().tryUse(player, "miner_scanner", cd("miner_scanner", 100))) return;
         Location center = player.getLocation().clone();
         World world = center.getWorld();
         if (world == null) return;
@@ -170,73 +173,35 @@ final class UtilityItemListener implements Listener {
         int centerZ = center.getBlockZ();
         AtomicInteger found = new AtomicInteger();
         AtomicInteger marked = new AtomicInteger();
+        int radius = MINER_SCAN_RADIUS;
 
-        scheduleChunkArea(world, centerX, centerY, centerZ, 8, area -> {
-            for (int x = area.minX; x <= area.maxX; x++) {
-                for (int y = Math.max(world.getMinHeight(), centerY - 8);
-                     y <= Math.min(world.getMaxHeight() - 1, centerY + 8); y++) {
-                    for (int z = area.minZ; z <= area.maxZ; z++) {
-                        Block block = world.getBlockAt(x, y, z);
-                        if (!ORES.contains(block.getType())) continue;
-                        found.incrementAndGet();
-                        if (marked.incrementAndGet() <= MAX_ORE_MARKERS) {
-                            world.spawnParticle(Particle.END_ROD,
-                                    block.getLocation().add(0.5, 0.5, 0.5),
-                                    5, 0.12, 0.12, 0.12, 0.01);
-                        }
+        FoliaBlockScanner.scanCube(plugin, world,
+                centerX - radius, centerX + radius,
+                centerY - radius, centerY + radius,
+                centerZ - radius, centerZ + radius,
+                centerY,
+                block -> {
+                    if (!ORES.contains(block.getType())) return;
+                    found.incrementAndGet();
+                    if (marked.incrementAndGet() <= MAX_ORE_MARKERS) {
+                        world.spawnParticle(Particle.END_ROD,
+                                block.getLocation().add(0.5, 0.5, 0.5), 5, 0.12, 0.12, 0.12, 0.01);
                     }
-                }
-            }
-        }, () -> player.getScheduler().run(plugin, task -> {
-            if (!player.isOnline()) return;
-            int count = found.get();
-            player.sendMessage(count == 0
-                    ? "§7Сканер не обнаружил руд."
-                    : "§bОбнаружено рудных блоков: " + count);
-        }, () -> {}));
+                },
+                () -> player.getScheduler().run(plugin, task -> {
+                    if (!player.isOnline()) return;
+                    int count = found.get();
+                    player.sendMessage(count == 0 ? "§7Сканер не обнаружил руд." : "§bОбнаружено рудных блоков: " + count);
+                }, () -> {}));
     }
 
-    private void scheduleChunkArea(World world, int centerX, int centerY, int centerZ,
-                                   int radius, Consumer<ChunkArea> action, Runnable complete) {
-        int minChunkX = (centerX - radius) >> 4;
-        int maxChunkX = (centerX + radius) >> 4;
-        int minChunkZ = (centerZ - radius) >> 4;
-        int maxChunkZ = (centerZ + radius) >> 4;
-        AtomicInteger pending = new AtomicInteger(
-                (maxChunkX - minChunkX + 1) * (maxChunkZ - minChunkZ + 1));
-
-        for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
-            for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-                int currentChunkX = chunkX;
-                int currentChunkZ = chunkZ;
-                int minX = Math.max(centerX - radius, chunkX * 16);
-                int maxX = Math.min(centerX + radius, chunkX * 16 + 15);
-                int minZ = Math.max(centerZ - radius, chunkZ * 16);
-                int maxZ = Math.min(centerZ + radius, chunkZ * 16 + 15);
-                Location taskLocation = new Location(world, chunkX * 16 + 8,
-                        centerY, chunkZ * 16 + 8);
-                plugin.getServer().getRegionScheduler().run(plugin, taskLocation, task -> {
-                    if (world.isChunkLoaded(currentChunkX, currentChunkZ)) {
-                        action.accept(new ChunkArea(minX, maxX, minZ, maxZ));
-                    }
-                    if (pending.decrementAndGet() == 0) complete.run();
-                });
-            }
-        }
-    }
-
-    private void dropItems(World world, Location location,
-                           ConcurrentLinkedQueue<ItemStack> drops) {
+    private void dropItems(World world, Location location, ConcurrentLinkedQueue<ItemStack> drops) {
         if (drops.isEmpty()) return;
         plugin.getServer().getRegionScheduler().run(plugin, location, task -> {
             ItemStack drop;
-            while ((drop = drops.poll()) != null) {
-                world.dropItemNaturally(location, drop);
-            }
+            while ((drop = drops.poll()) != null) world.dropItemNaturally(location, drop);
         });
     }
-
-    private record ChunkArea(int minX, int maxX, int minZ, int maxZ) {}
 
     private void cycleWeather(World world) {
         if (!world.hasStorm()) {
@@ -255,10 +220,7 @@ final class UtilityItemListener implements Listener {
 
     private void describeTarget(Player player) {
         Entity target = player.getTargetEntity(8);
-        if (target == null) {
-            player.sendMessage("§cНаведись на существо в радиусе 8 блоков.");
-            return;
-        }
+        if (target == null) { player.sendMessage("§cНаведись на существо в радиусе 8 блоков."); return; }
         target.getScheduler().run(plugin, task -> {
             String displayName = target.customName() == null ? target.getType().name()
                     : PlainTextComponentSerializer.plainText().serialize(target.customName());

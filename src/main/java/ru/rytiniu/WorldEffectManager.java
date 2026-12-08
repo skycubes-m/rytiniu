@@ -1,8 +1,11 @@
 package ru.rytiniu;
 
 import java.util.ArrayList;
+import java.util.EnumSet;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -17,7 +20,14 @@ import org.bukkit.event.world.ChunkLoadEvent;
 
 final class WorldEffectManager implements Listener {
     private static final int RADIUS = 10;
-    private static final int MAX_PARTICLE_BLOCKS = 32;
+    private static final int MAX_PARTICLE_BLOCKS = 16;
+
+    private static final Set<Material> LIGHT_SOURCES = EnumSet.of(
+            Material.TORCH, Material.WALL_TORCH, Material.LANTERN, Material.SOUL_LANTERN,
+            Material.CANDLE, Material.CAMPFIRE, Material.SEA_LANTERN, Material.GLOWSTONE,
+            Material.SHROOMLIGHT, Material.JACK_O_LANTERN, Material.REDSTONE_LAMP,
+            Material.LAVA, Material.LAVA_CAULDRON, Material.FIRE, Material.SOUL_FIRE
+    );
 
     private final JavaPlugin plugin;
     private final Map<Location, BlockData> savedLightBlocks = new ConcurrentHashMap<>();
@@ -53,16 +63,19 @@ final class WorldEffectManager implements Listener {
                     int endX = Math.min(centerX + RADIUS, currentChunkX * 16 + 15);
                     int startZ = Math.max(centerZ - RADIUS, currentChunkZ * 16);
                     int endZ = Math.min(centerZ + RADIUS, currentChunkZ * 16 + 15);
+                    int minY = Math.max(world.getMinHeight(), centerY - RADIUS);
+                    int maxY = Math.min(world.getMaxHeight() - 1, centerY + RADIUS);
                     for (int x = startX; x <= endX; x++) {
-                        for (int y = centerY - RADIUS; y <= centerY + RADIUS; y++) {
+                        for (int y = minY; y <= maxY; y++) {
                             for (int z = startZ; z <= endZ; z++) {
                                 int dx = x - centerX;
                                 int dy = y - centerY;
                                 int dz = z - centerZ;
                                 if (dx * dx + dy * dy + dz * dz > RADIUS * RADIUS) continue;
 
+                                Material type = world.getBlockAt(x, y, z).getType();
+                                if (!LIGHT_SOURCES.contains(type)) continue;
                                 Block block = world.getBlockAt(x, y, z);
-                                if (!LocationSafety.isLightSource(block.getType())) continue;
                                 Location location = block.getLocation();
                                 savedLightBlocks.putIfAbsent(location, block.getBlockData());
                                 block.setType(Material.AIR);
@@ -93,7 +106,7 @@ final class WorldEffectManager implements Listener {
     }
 
     void restoreAll() {
-        Map<Location, BlockData> snapshot = new java.util.HashMap<>(savedLightBlocks);
+        Map<Location, BlockData> snapshot = new HashMap<>(savedLightBlocks);
         for (Map.Entry<Location, BlockData> entry : snapshot.entrySet()) {
             Location location = entry.getKey();
             plugin.getServer().getRegionScheduler().run(plugin, location,

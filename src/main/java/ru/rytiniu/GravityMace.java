@@ -4,8 +4,6 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.ArrayList;
-import java.util.List;
 import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.Particle;
@@ -40,7 +38,8 @@ public final class GravityMace implements Listener {
     private final Map<UUID, Long> ultChargeStart = new ConcurrentHashMap<>();
     private final Map<UUID, Long> ultCooldownEnd = new ConcurrentHashMap<>();
     private final Map<UUID, Long> abilitiesDisabledEnd = new ConcurrentHashMap<>();
-    private final List<ScheduledTask> scheduledTasks = new ArrayList<>();
+    /** Задачи полей по игроку — удаляем при завершении, чтобы не копить мёртвые задачи. */
+    private final Map<UUID, ScheduledTask> fieldTasks = new ConcurrentHashMap<>();
 
     public GravityMace(RytiniuPlugin plugin) {
         this.plugin = plugin;
@@ -53,14 +52,10 @@ public final class GravityMace implements Listener {
     }
 
     public void shutdown() {
-        synchronized (scheduledTasks) {
-            for (ScheduledTask task : new ArrayList<>(scheduledTasks)) {
-                try {
-                    task.cancel();
-                } catch (Throwable ignored) {}
-            }
-            scheduledTasks.clear();
+        for (ScheduledTask task : fieldTasks.values()) {
+            try { task.cancel(); } catch (Throwable ignored) {}
         }
+        fieldTasks.clear();
         fieldCooldown.clear();
         activeFieldEnd.clear();
         fieldCenter.clear();
@@ -87,7 +82,10 @@ public final class GravityMace implements Listener {
         ultChargeStart.remove(id);
         ultCooldownEnd.remove(id);
         abilitiesDisabledEnd.remove(id);
-        // на случай, если игрок вышел во время зарядки ульты
+        ScheduledTask task = fieldTasks.remove(id);
+        if (task != null) {
+            try { task.cancel(); } catch (Throwable ignored) {}
+        }
         event.getPlayer().setGravity(true);
     }
 
@@ -160,12 +158,19 @@ public final class GravityMace implements Listener {
                 living.teleportAsync(living.getLocation().clone().add(0, 3, 0));
             }
         });
+
+        ScheduledTask old = fieldTasks.remove(id);
+        if (old != null) {
+            try { old.cancel(); } catch (Throwable ignored) {}
+        }
+        // 10 тиков вместо 5 — вдвое меньше работы, визуально не заметно.
         ScheduledTask fieldTask = plugin.getServer().getRegionScheduler().runAtFixedRate(plugin, center, task -> {
             Long end = activeFieldEnd.get(id);
             if (end == null || end <= System.currentTimeMillis()) {
                 task.cancel();
                 activeFieldEnd.remove(id);
                 fieldCenter.remove(id);
+                fieldTasks.remove(id);
                 return;
             }
             FoliaEntityTasks.forNearbyEntities(plugin, center.getWorld(), center, 5, 5, 5,
@@ -173,14 +178,15 @@ public final class GravityMace implements Listener {
                 if (entity instanceof LivingEntity living
                         && !entity.getUniqueId().equals(playerId)
                         && living.getLocation().distanceSquared(center) < 25) {
-                    living.teleportAsync(center.clone().add(0, 1, 0));
+                    // Телепорт только если реально сместилось, иначе каждый тик дёргаем одно и то же.
+                    if (living.getLocation().distanceSquared(center) > 2.25) {
+                        living.teleportAsync(center.clone().add(0, 1, 0));
+                    }
                     living.setVelocity(new Vector(0, 0, 0));
                 }
             });
-        }, 1L, 5L);
-        synchronized (scheduledTasks) {
-            scheduledTasks.add(fieldTask);
-        }
+        }, 1L, 10L);
+        fieldTasks.put(id, fieldTask);
     }
 
     private void startUltCharge(Player p) {
@@ -323,6 +329,10 @@ public final class GravityMace implements Listener {
         if (end <= now) {
             activeFieldEnd.remove(id);
             fieldCenter.remove(id);
+            ScheduledTask task = fieldTasks.remove(id);
+            if (task != null) {
+                try { task.cancel(); } catch (Throwable ignored) {}
+            }
         }
     }
 }

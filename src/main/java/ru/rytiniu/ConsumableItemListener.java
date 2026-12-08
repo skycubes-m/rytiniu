@@ -1,6 +1,8 @@
 package ru.rytiniu;
 
 import org.bukkit.Location;
+import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.attribute.Attribute;
@@ -11,6 +13,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.Action;
+import org.bukkit.event.inventory.InventoryType;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.inventory.ItemStack;
@@ -25,6 +28,15 @@ public final class ConsumableItemListener implements Listener {
 
     public ConsumableItemListener(RytiniuPlugin plugin) {
         this.plugin = plugin;
+    }
+
+    private int cd(String id, int fallback) {
+        int value = plugin.getItemSettingsManager().cooldown(id);
+        return value > 0 ? value : fallback;
+    }
+
+    private boolean disabled(String id) {
+        return !plugin.getItemSettingsManager().enabled(id);
     }
 
     @EventHandler
@@ -44,9 +56,28 @@ public final class ConsumableItemListener implements Listener {
         boolean isAdmin = player.hasPermission(RytiniuPlugin.ADMIN_PERMISSION);
         boolean isOffHand = event.getHand() == EquipmentSlot.OFF_HAND;
 
+        if (meta.getPersistentDataContainer().has(AdminMenu.MULTITOOL_KEY, PersistentDataType.BYTE)) {
+            event.setCancelled(true);
+            int mode = meta.getPersistentDataContainer().getOrDefault(
+                    new NamespacedKey(plugin, "multitool_mode"), PersistentDataType.INTEGER, 0);
+            if (player.isSneaking()) {
+                if (mode == 0) player.openWorkbench(null, true);
+                else if (mode == 1) player.openSmithingTable(null, true);
+                else if (mode == 2) player.openInventory(org.bukkit.Bukkit.createInventory(player, InventoryType.BREWING));
+            } else {
+                mode = (mode + 1) % 3;
+                meta.getPersistentDataContainer().set(new NamespacedKey(plugin, "multitool_mode"), PersistentDataType.INTEGER, mode);
+                item.setItemMeta(meta);
+                String[] names = {"Верстак", "Кузница", "Пивоварня"};
+                player.sendMessage("§eРежим: §b" + names[mode]);
+            }
+            return;
+        }
+
         if (meta.getPersistentDataContainer().has(AdminMenu.BERSERKER_HEART_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
-            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "berserker_heart", 900)) {
+            if (disabled("berserker_heart")) { player.sendMessage("§cПредмет отключён."); return; }
+            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "berserker_heart", cd("berserker_heart", 900))) {
                 player.sendMessage("§cКД: " + plugin.getCooldownManager().formatRemaining(player, "berserker_heart"));
                 return;
             }
@@ -65,7 +96,8 @@ public final class ConsumableItemListener implements Listener {
 
         if (meta.getPersistentDataContainer().has(AdminMenu.PHOENIX_FEATHER_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
-            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "phoenix_feather", 600)) {
+            if (disabled("phoenix_feather")) { player.sendMessage("§cПредмет отключён."); return; }
+            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "phoenix_feather", cd("phoenix_feather", 600))) {
                 player.sendMessage("§cКД: " + plugin.getCooldownManager().formatRemaining(player, "phoenix_feather"));
                 return;
             }
@@ -80,7 +112,8 @@ public final class ConsumableItemListener implements Listener {
 
         if (meta.getPersistentDataContainer().has(AdminMenu.AURORA_TOTEM_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
-            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "aurora_totem", 800)) {
+            if (disabled("aurora_totem")) { player.sendMessage("§cПредмет отключён."); return; }
+            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "aurora_totem", cd("aurora_totem", 800))) {
                 player.sendMessage("§cКД: " + plugin.getCooldownManager().formatRemaining(player, "aurora_totem"));
                 return;
             }
@@ -95,6 +128,7 @@ public final class ConsumableItemListener implements Listener {
 
         if (meta.getPersistentDataContainer().has(AdminMenu.BOTTLE_OF_WIND_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
+            if (disabled("bottle_of_wind")) { player.sendMessage("§cПредмет отключён."); return; }
             player.addPotionEffect(new PotionEffect(PotionEffectType.SPEED, 15 * 20, 1, false, true));
             player.addPotionEffect(new PotionEffect(PotionEffectType.JUMP_BOOST, 15 * 20, 1, false, true));
             player.getWorld().playSound(player.getLocation(), Sound.ITEM_BOTTLE_EMPTY, 1.0f, 1.0f);
@@ -105,7 +139,8 @@ public final class ConsumableItemListener implements Listener {
 
         if (meta.getPersistentDataContainer().has(AdminMenu.LIFE_TOTEM_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
-            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "life_totem", 600)) {
+            if (disabled("life_totem")) { player.sendMessage("§cПредмет отключён."); return; }
+            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "life_totem", cd("life_totem", 600))) {
                 player.sendMessage("§cКД: " + plugin.getCooldownManager().formatRemaining(player, "life_totem"));
                 return;
             }
@@ -119,7 +154,8 @@ public final class ConsumableItemListener implements Listener {
 
         if (meta.getPersistentDataContainer().has(AdminMenu.HUNTER_EYE_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
-            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "hunter_eye", 400)) {
+            if (disabled("hunter_eye")) { player.sendMessage("§cПредмет отключён."); return; }
+            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "hunter_eye", cd("hunter_eye", 400))) {
                 player.sendMessage("§cКД: " + plugin.getCooldownManager().formatRemaining(player, "hunter_eye"));
                 return;
             }
@@ -139,7 +175,8 @@ public final class ConsumableItemListener implements Listener {
 
         if (meta.getPersistentDataContainer().has(AdminMenu.INFINITE_WIND_CHARGE_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
-            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "wind_charge", 20)) return;
+            if (disabled("wind_charge")) { player.sendMessage("§cПредмет отключён."); return; }
+            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "wind_charge", cd("wind_charge", 20))) return;
             player.launchProjectile(org.bukkit.entity.WindCharge.class);
             player.getWorld().playSound(player.getLocation(), Sound.ENTITY_WIND_CHARGE_THROW, 0.5f, 0.33f);
             player.getWorld().spawnParticle(Particle.CLOUD, player.getLocation(), 20, 0.3, 0.3, 0.3, 0.05);

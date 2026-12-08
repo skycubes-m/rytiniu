@@ -30,6 +30,8 @@ import org.bukkit.util.RayTraceResult;
 import org.bukkit.util.Vector;
 
 public final class ActiveItemListener implements Listener {
+    private static final int MAX_LIFE_SEED_PARTICLES = 100;
+
     private final RytiniuPlugin plugin;
     private final WorldEffectManager worldEffects;
 
@@ -40,6 +42,15 @@ public final class ActiveItemListener implements Listener {
 
     WorldEffectManager getWorldEffects() {
         return worldEffects;
+    }
+
+    private int cd(String id, int fallback) {
+        int value = plugin.getItemSettingsManager().cooldown(id);
+        return value > 0 ? value : fallback;
+    }
+
+    private boolean disabled(String id) {
+        return !plugin.getItemSettingsManager().enabled(id);
     }
 
     @EventHandler
@@ -60,7 +71,8 @@ public final class ActiveItemListener implements Listener {
 
         if (meta.getPersistentDataContainer().has(AdminMenu.SINGULARITY_ORB_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
-            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "singularity_orb", 400)) {
+            if (disabled("singularity_orb")) { player.sendMessage("§cПредмет отключён."); return; }
+            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "singularity_orb", cd("singularity_orb", 400))) {
                 player.sendMessage("§cКД: " + plugin.getCooldownManager().formatRemaining(player, "singularity_orb"));
                 return;
             }
@@ -81,6 +93,7 @@ public final class ActiveItemListener implements Listener {
 
         if (meta.getPersistentDataContainer().has(AdminMenu.RIFT_SIGIL_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
+            if (disabled("rift_sigil")) { player.sendMessage("§cПредмет отключён."); return; }
             if (!isAdmin && !plugin.getCooldownManager().isReady(player, "rift_sigil")) {
                 player.sendMessage("§cКД: " + plugin.getCooldownManager().formatRemaining(player, "rift_sigil"));
                 return;
@@ -109,17 +122,10 @@ public final class ActiveItemListener implements Listener {
                     player.teleportAsync(destination, PlayerTeleportEvent.TeleportCause.PLUGIN)
                             .thenAccept(success -> player.getScheduler().run(plugin, task -> {
                                 if (!player.isOnline()) return;
-                                if (!success) {
-                                    player.sendMessage("§cТелепорт отменён.");
-                                    return;
-                                }
-                                if (!isAdmin) {
-                                    plugin.getCooldownManager().set(player, "rift_sigil", 600);
-                                }
-                                player.getWorld().playSound(destination,
-                                        Sound.ENTITY_ENDERMAN_TELEPORT, 1.0f, 0.8f);
-                                player.getWorld().spawnParticle(Particle.PORTAL,
-                                        destination, 35, 0.5, 0.8, 0.5, 0.1);
+                                if (!success) { player.sendMessage("§cТелепорт отменён."); return; }
+                                if (!isAdmin) plugin.getCooldownManager().set(player, "rift_sigil", cd("rift_sigil", 600));
+                                player.getWorld().playSound(destination, Sound.ENTITY_ENDERMAN_TELEPORT, 1.0f, 0.8f);
+                                player.getWorld().spawnParticle(Particle.PORTAL, destination, 35, 0.5, 0.8, 0.5, 0.1);
                                 player.sendMessage("§dТы прошёл сквозь разлом.");
                             }, null));
                 });
@@ -148,19 +154,16 @@ public final class ActiveItemListener implements Listener {
 
         if (meta.getPersistentDataContainer().has(AdminMenu.FIRE_TRAIL_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
-            if (!plugin.getConfig().getBoolean("enchantments.fire_trail", true)) {
+            if (disabled("fire_trail") || !plugin.getConfig().getBoolean("enchantments.fire_trail", true)) {
                 player.sendMessage("§cЗачарование «Огненный след» отключено.");
                 return;
             }
-            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "fire_trail", 40)) {
+            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "fire_trail", cd("fire_trail", 40))) {
                 player.sendMessage("§cКД: " + plugin.getCooldownManager().formatRemaining(player, "fire_trail"));
                 return;
             }
             Block target = player.getTargetBlockExact(5);
-            if (target == null) {
-                player.sendMessage("§cСлишком далеко.");
-                return;
-            }
+            if (target == null) { player.sendMessage("§cСлишком далеко."); return; }
             Location fireLocation = target.getRelative(BlockFace.UP).getLocation();
             World fireWorld = fireLocation.getWorld();
             if (fireWorld == null) return;
@@ -181,6 +184,7 @@ public final class ActiveItemListener implements Listener {
 
         if (meta.getPersistentDataContainer().has(AdminMenu.WIND_BURST_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
+            if (disabled("wind_burst")) { player.sendMessage("§cПредмет отключён."); return; }
             if (!isAdmin && !plugin.getCooldownManager().isReady(player, "wind_burst")) {
                 player.sendMessage("§cПорыв Ветра на КД: §f" + plugin.getCooldownManager().formatRemaining(player, "wind_burst"));
                 return;
@@ -189,35 +193,28 @@ public final class ActiveItemListener implements Listener {
             Location destination = null;
             for (double y = 15.0; y >= 0.1; y -= 0.1) {
                 Location check = start.clone().add(0, y, 0);
-                if (LocationSafety.isFreeSpace(player, check)) {
-                    destination = check;
-                    break;
-                }
+                if (LocationSafety.isFreeSpace(player, check)) { destination = check; break; }
             }
-            if (destination == null) {
-                player.sendMessage("§cНад тобой нет свободного места для телепорта.");
-                return;
-            }
+            if (destination == null) { player.sendMessage("§cНад тобой нет свободного места для телепорта."); return; }
             Location finalDestination = destination;
             player.teleportAsync(finalDestination, PlayerTeleportEvent.TeleportCause.PLUGIN).thenAccept(success ->
                     player.getScheduler().run(plugin, task -> {
                         if (!player.isOnline()) return;
                         if (success) {
-                            if (!isAdmin) plugin.getCooldownManager().set(player, "wind_burst", 200);
+                            if (!isAdmin) plugin.getCooldownManager().set(player, "wind_burst", cd("wind_burst", 200));
                             player.getWorld().playSound(start, Sound.ENTITY_BREEZE_WIND_BURST, 1.0f, 1.0f);
                             player.getWorld().spawnParticle(Particle.CLOUD, start, 40, 0.5, 0.5, 0.5, 0.2);
                             player.getWorld().spawnParticle(Particle.SWEEP_ATTACK, finalDestination, 10, 0.5, 0.5, 0.5, 0.1);
                             LocationSafety.consumeItem(player, item, isOffHand);
-                        } else {
-                            player.sendMessage("§cТелепорт отменён.");
-                        }
+                        } else { player.sendMessage("§cТелепорт отменён."); }
                     }, null));
             return;
         }
 
         if (meta.getPersistentDataContainer().has(AdminMenu.FROST_ORB_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
-            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "frost_orb", 300)) {
+            if (disabled("frost_orb")) { player.sendMessage("§cПредмет отключён."); return; }
+            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "frost_orb", cd("frost_orb", 300))) {
                 player.sendMessage("§cКД: " + plugin.getCooldownManager().formatRemaining(player, "frost_orb"));
                 return;
             }
@@ -239,10 +236,7 @@ public final class ActiveItemListener implements Listener {
             event.setCancelled(true);
             if (player.isSneaking()) {
                 FateLink link = plugin.getFateLinkManager().linkOf(player);
-                if (link == null) {
-                    player.sendMessage("§7У тебя нет активной связи.");
-                    return;
-                }
+                if (link == null) { player.sendMessage("§7У тебя нет активной связи."); return; }
                 if (!isAdmin && !plugin.getCooldownManager().tryUse(player, FateLinkManager.COOLDOWN_ID, FateLinkManager.BREAK_COOLDOWN_TICKS)) {
                     player.sendMessage("§cРазрыв связи на КД: §f" + plugin.getCooldownManager().formatRemaining(player, FateLinkManager.COOLDOWN_ID));
                     return;
@@ -251,10 +245,7 @@ public final class ActiveItemListener implements Listener {
                 return;
             }
             Entity target = player.getTargetEntity(25);
-            if (!(target instanceof Player other)) {
-                player.sendMessage("§cНаведись на игрока (до 25 блоков).");
-                return;
-            }
+            if (!(target instanceof Player other)) { player.sendMessage("§cНаведись на игрока (до 25 блоков)."); return; }
             plugin.getFateLinkManager().tryCreate(player, other, false);
             return;
         }
@@ -263,24 +254,19 @@ public final class ActiveItemListener implements Listener {
             event.setCancelled(true);
             if (player.isSneaking()) {
                 FateLink link = plugin.getFateLinkManager().linkOf(player);
-                if (link == null) {
-                    player.sendMessage("§7У тебя нет активной связи.");
-                    return;
-                }
+                if (link == null) { player.sendMessage("§7У тебя нет активной связи."); return; }
                 plugin.getFateLinkManager().breakLink(player, true);
                 return;
             }
             Entity target = player.getTargetEntity(25);
-            if (!(target instanceof Player other)) {
-                player.sendMessage("§cНаведись на игрока (до 25 блоков).");
-                return;
-            }
+            if (!(target instanceof Player other)) { player.sendMessage("§cНаведись на игрока (до 25 блоков)."); return; }
             plugin.getFateLinkManager().tryCreate(player, other, true);
             return;
         }
 
         if (meta.getPersistentDataContainer().has(AdminMenu.STAR_DASH_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
+            if (disabled("star_dash")) { player.sendMessage("§cПредмет отключён."); return; }
             if (!isAdmin && !plugin.getCooldownManager().isReady(player, "star_dash")) {
                 player.sendMessage("§cЗвёздный рывок на КД: §f" + plugin.getCooldownManager().formatRemaining(player, "star_dash"));
                 return;
@@ -301,7 +287,8 @@ public final class ActiveItemListener implements Listener {
 
         if (meta.getPersistentDataContainer().has(AdminMenu.THUNDER_STAFF_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
-            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "thunder_staff", 100)) {
+            if (disabled("thunder_staff")) { player.sendMessage("§cПредмет отключён."); return; }
+            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "thunder_staff", cd("thunder_staff", 100))) {
                 player.sendMessage("§cКД: " + plugin.getCooldownManager().formatRemaining(player, "thunder_staff"));
                 return;
             }
@@ -309,15 +296,13 @@ public final class ActiveItemListener implements Listener {
             Location target = ray != null && ray.getHitBlock() != null
                     ? ray.getHitBlock().getLocation().add(0.5, 1.0, 0.5)
                     : player.getLocation();
-            org.bukkit.World targetWorld = target.getWorld();
+            World targetWorld = target.getWorld();
             if (targetWorld != null) {
                 plugin.getServer().getRegionScheduler().run(plugin, target, task -> {
                     targetWorld.strikeLightning(target);
                     targetWorld.playSound(target, Sound.ENTITY_LIGHTNING_BOLT_THUNDER, 1.0f, 1.0f);
-                    targetWorld.spawnParticle(Particle.ELECTRIC_SPARK, target, 30,
-                            0.5, 1.0, 0.5, 0.1);
-                    targetWorld.spawnParticle(Particle.CLOUD, target, 15,
-                            0.5, 0.5, 0.5, 0.1);
+                    targetWorld.spawnParticle(Particle.ELECTRIC_SPARK, target, 30, 0.5, 1.0, 0.5, 0.1);
+                    targetWorld.spawnParticle(Particle.CLOUD, target, 15, 0.5, 0.5, 0.5, 0.1);
                 });
             }
             return;
@@ -325,7 +310,8 @@ public final class ActiveItemListener implements Listener {
 
         if (meta.getPersistentDataContainer().has(AdminMenu.SHADOW_WEB_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
-            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "shadow_web", 200)) {
+            if (disabled("shadow_web")) { player.sendMessage("§cПредмет отключён."); return; }
+            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "shadow_web", cd("shadow_web", 200))) {
                 player.sendMessage("§cКД: " + plugin.getCooldownManager().formatRemaining(player, "shadow_web"));
                 return;
             }
@@ -348,7 +334,8 @@ public final class ActiveItemListener implements Listener {
 
         if (meta.getPersistentDataContainer().has(AdminMenu.TIDE_STAFF_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
-            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "tide_staff", 160)) {
+            if (disabled("tide_staff")) { player.sendMessage("§cПредмет отключён."); return; }
+            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "tide_staff", cd("tide_staff", 160))) {
                 player.sendMessage("§cКД: " + plugin.getCooldownManager().formatRemaining(player, "tide_staff"));
                 return;
             }
@@ -380,7 +367,8 @@ public final class ActiveItemListener implements Listener {
 
         if (meta.getPersistentDataContainer().has(AdminMenu.DARK_ORB_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
-            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "dark_orb", 600)) {
+            if (disabled("dark_orb")) { player.sendMessage("§cПредмет отключён."); return; }
+            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "dark_orb", cd("dark_orb", 600))) {
                 player.sendMessage("§cКД: " + plugin.getCooldownManager().formatRemaining(player, "dark_orb"));
                 return;
             }
@@ -393,56 +381,44 @@ public final class ActiveItemListener implements Listener {
 
         if (meta.getPersistentDataContainer().has(AdminMenu.LIFE_SEED_KEY, PersistentDataType.BYTE)) {
             event.setCancelled(true);
-            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "life_seed", 100)) {
+            if (disabled("life_seed")) { player.sendMessage("§cПредмет отключён."); return; }
+            if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "life_seed", cd("life_seed", 100))) {
                 player.sendMessage("§cКД: " + plugin.getCooldownManager().formatRemaining(player, "life_seed"));
                 return;
             }
             Location center = player.getLocation();
             World world = player.getWorld();
-            int minChunkX = (center.getBlockX() - 8) >> 4;
-            int maxChunkX = (center.getBlockX() + 8) >> 4;
-            int minChunkZ = (center.getBlockZ() - 8) >> 4;
-            int maxChunkZ = (center.getBlockZ() + 8) >> 4;
             AtomicInteger grown = new AtomicInteger();
-            AtomicInteger pending = new AtomicInteger(
-                    (maxChunkX - minChunkX + 1) * (maxChunkZ - minChunkZ + 1));
-            for (int chunkX = minChunkX; chunkX <= maxChunkX; chunkX++) {
-                for (int chunkZ = minChunkZ; chunkZ <= maxChunkZ; chunkZ++) {
-                    int currentChunkX = chunkX;
-                    int currentChunkZ = chunkZ;
-                    Location chunkLocation = new Location(world, chunkX * 16 + 8,
-                            center.getBlockY(), chunkZ * 16 + 8);
-                    plugin.getServer().getRegionScheduler().run(plugin, chunkLocation, task -> {
-                        if (world.isChunkLoaded(currentChunkX, currentChunkZ)) {
-                            int startX = Math.max(center.getBlockX() - 8, currentChunkX * 16);
-                            int endX = Math.min(center.getBlockX() + 8, currentChunkX * 16 + 15);
-                            int startZ = Math.max(center.getBlockZ() - 8, currentChunkZ * 16);
-                            int endZ = Math.min(center.getBlockZ() + 8, currentChunkZ * 16 + 15);
-                            int startY = Math.max(world.getMinHeight(), center.getBlockY() - 3);
-                            int endY = Math.min(world.getMaxHeight() - 1, center.getBlockY() + 3);
-                            for (int x = startX; x <= endX; x++) {
-                                for (int y = startY; y <= endY; y++) {
-                                    for (int z = startZ; z <= endZ; z++) {
-                                        Block block = world.getBlockAt(x, y, z);
-                                        if (!(block.getBlockData() instanceof Ageable ageable)
-                                                || ageable.getAge() >= ageable.getMaximumAge()) continue;
-                                        ageable.setAge(ageable.getMaximumAge());
-                                        block.setBlockData(ageable);
-                                        grown.incrementAndGet();
-                                        Location particleLocation = block.getLocation()
-                                                .add(0.5, 0.5, 0.5);
-                                        world.spawnParticle(Particle.HAPPY_VILLAGER,
-                                                particleLocation, 3, 0.1, 0.1, 0.1, 0.01);
-                                        world.spawnParticle(Particle.COMPOSTER,
-                                                particleLocation, 2, 0.1, 0.1, 0.1, 0.01);
-                                    }
-                                }
-                            }
+            AtomicInteger particlesDrawn = new AtomicInteger();
+            int cx = center.getBlockX();
+            int cy = center.getBlockY();
+            int cz = center.getBlockZ();
+            int minY = Math.max(world.getMinHeight(), cy - 3);
+            int maxY = Math.min(world.getMaxHeight() - 1, cy + 3);
+
+            FoliaBlockScanner.scanCube(plugin, world,
+                    cx - 8, cx + 8,
+                    minY, maxY,
+                    cz - 8, cz + 8,
+                    cy,
+                    block -> {
+                        if (!(block.getBlockData() instanceof Ageable ageable)
+                                || ageable.getAge() >= ageable.getMaximumAge()) return;
+                        ageable.setAge(ageable.getMaximumAge());
+                        block.setBlockData(ageable);
+                        grown.incrementAndGet();
+                        if (particlesDrawn.incrementAndGet() <= MAX_LIFE_SEED_PARTICLES) {
+                            Location particleLocation = block.getLocation().add(0.5, 0.5, 0.5);
+                            world.spawnParticle(Particle.HAPPY_VILLAGER, particleLocation, 3, 0.1, 0.1, 0.1, 0.01);
+                            world.spawnParticle(Particle.COMPOSTER, particleLocation, 2, 0.1, 0.1, 0.1, 0.01);
                         }
-                        finishSeed(player, item, isOffHand, grown, pending);
-                    });
-                }
-            }
+                    },
+                    () -> player.getScheduler().run(plugin, task -> {
+                        if (!player.isOnline()) return;
+                        player.sendMessage("§aВыращено культур: " + grown.get());
+                        LocationSafety.consumeItem(player, item, isOffHand);
+                    }, () -> {}));
+
             player.getWorld().playSound(center, Sound.BLOCK_GRASS_BREAK, 1.0f, 1.0f);
         }
     }
@@ -467,20 +443,10 @@ public final class ActiveItemListener implements Listener {
         });
     }
 
-    private void finishSeed(Player player, ItemStack item, boolean isOffHand,
-                            AtomicInteger grown, AtomicInteger pending) {
-        if (pending.decrementAndGet() != 0) return;
-        int grownCount = grown.get();
-        player.getScheduler().run(plugin, task -> {
-            if (!player.isOnline()) return;
-            player.sendMessage("§aВыращено культур: " + grownCount);
-            LocationSafety.consumeItem(player, item, isOffHand);
-        }, () -> {});
-    }
-
     private void useVortexScroll(PlayerInteractEvent event, Player player, ItemStack item, boolean isOffHand, boolean isAdmin) {
         event.setCancelled(true);
-        if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "vortex_scroll", 200)) {
+        if (disabled("vortex_scroll")) { player.sendMessage("§cПредмет отключён."); return; }
+        if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "vortex_scroll", cd("vortex_scroll", 200))) {
             player.sendMessage("§cКД: " + plugin.getCooldownManager().formatRemaining(player, "vortex_scroll"));
             return;
         }
@@ -502,23 +468,16 @@ public final class ActiveItemListener implements Listener {
                                     ItemStack itemSnapshot, boolean isOffHand) {
         if (index >= candidates.size()) {
             player.getScheduler().run(plugin, task ->
-                    player.sendMessage("§cНет подходящего места для телепорта в радиусе 10 блоков."),
-                    () -> {});
+                    player.sendMessage("§cНет подходящего места для телепорта в радиусе 10 блоков."), () -> {});
             return;
         }
         Location destination = candidates.get(index);
         LocationSafety.isSafeStanding(plugin, destination, safe -> {
-            if (!safe) {
-                tryVortexCandidate(player, candidates, index + 1, itemSnapshot, isOffHand);
-                return;
-            }
+            if (!safe) { tryVortexCandidate(player, candidates, index + 1, itemSnapshot, isOffHand); return; }
             player.teleportAsync(destination, PlayerTeleportEvent.TeleportCause.PLUGIN)
                     .thenAccept(success -> player.getScheduler().run(plugin, task -> {
                         if (!player.isOnline()) return;
-                        if (!success) {
-                            player.sendMessage("§cТелепорт отменён.");
-                            return;
-                        }
+                        if (!success) { player.sendMessage("§cТелепорт отменён."); return; }
                         ItemStack current = isOffHand
                                 ? player.getInventory().getItemInOffHand()
                                 : player.getInventory().getItemInMainHand();
@@ -526,18 +485,12 @@ public final class ActiveItemListener implements Listener {
                             player.sendMessage("§cПредмет пропал из руки, телепорт бесплатный.");
                             return;
                         }
-                        player.getWorld().playSound(destination,
-                                Sound.ENTITY_ENDERMAN_TELEPORT, 1f, 1f);
-                        player.getWorld().spawnParticle(Particle.PORTAL, destination,
-                                30, 0.5, 0.5, 0.5, 0.1);
-                        player.getWorld().spawnParticle(Particle.CLOUD, destination,
-                                15, 0.3, 0.3, 0.3, 0.05);
+                        player.getWorld().playSound(destination, Sound.ENTITY_ENDERMAN_TELEPORT, 1f, 1f);
+                        player.getWorld().spawnParticle(Particle.PORTAL, destination, 30, 0.5, 0.5, 0.5, 0.1);
+                        player.getWorld().spawnParticle(Particle.CLOUD, destination, 15, 0.3, 0.3, 0.3, 0.05);
                         if (current.getAmount() > 1) current.setAmount(current.getAmount() - 1);
-                        else if (isOffHand) {
-                            player.getInventory().setItemInOffHand(new ItemStack(Material.AIR));
-                        } else {
-                            player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
-                        }
+                        else if (isOffHand) player.getInventory().setItemInOffHand(new ItemStack(Material.AIR));
+                        else player.getInventory().setItemInMainHand(new ItemStack(Material.AIR));
                     }, null));
         });
     }
@@ -546,19 +499,15 @@ public final class ActiveItemListener implements Listener {
                                   Location start, boolean isAdmin) {
         if (index >= candidates.size()) {
             player.getScheduler().run(plugin, task ->
-                    player.sendMessage("§cВпереди нет безопасного места для рывка."),
-                    () -> {});
+                    player.sendMessage("§cВпереди нет безопасного места для рывка."), () -> {});
             return;
         }
         Location destination = candidates.get(index);
         LocationSafety.isSafeStanding(plugin, destination, safe -> {
-            if (!safe) {
-                tryDashCandidate(player, candidates, index + 1, start, isAdmin);
-                return;
-            }
+            if (!safe) { tryDashCandidate(player, candidates, index + 1, start, isAdmin); return; }
             player.getScheduler().run(plugin, playerTask -> {
                 if (!player.isOnline()) return;
-                if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "star_dash", 600)) return;
+                if (!isAdmin && !plugin.getCooldownManager().tryUse(player, "star_dash", cd("star_dash", 600))) return;
                 player.teleportAsync(destination, PlayerTeleportEvent.TeleportCause.PLUGIN)
                         .thenAccept(success -> player.getScheduler().run(plugin, task -> {
                             if (!player.isOnline()) return;
@@ -567,12 +516,9 @@ public final class ActiveItemListener implements Listener {
                                 plugin.getCooldownManager().clear(player, "star_dash");
                                 return;
                             }
-                            player.getWorld().spawnParticle(Particle.PORTAL, start,
-                                    24, 0.4, 0.7, 0.4, 0.08);
-                            player.getWorld().spawnParticle(Particle.END_ROD, destination,
-                                    18, 0.4, 0.7, 0.4, 0.06);
-                            player.getWorld().playSound(destination,
-                                    Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 1.5f);
+                            player.getWorld().spawnParticle(Particle.PORTAL, start, 24, 0.4, 0.7, 0.4, 0.08);
+                            player.getWorld().spawnParticle(Particle.END_ROD, destination, 18, 0.4, 0.7, 0.4, 0.06);
+                            player.getWorld().playSound(destination, Sound.ENTITY_ENDERMAN_TELEPORT, 0.8f, 1.5f);
                         }, null));
             }, null);
         });

@@ -4,6 +4,7 @@ import io.papermc.paper.threadedregions.scheduler.ScheduledTask;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -28,6 +29,7 @@ import org.bukkit.persistence.PersistentDataType;
 
 final class ItemStatistics implements Listener {
     private static final int MAX_ITEM_IDS_PER_PLAYER = 128;
+    private static final int MAX_PLAYER_ENTRIES = 5000;
 
     private final RytiniuPlugin plugin;
     private final java.io.File statsFile;
@@ -50,8 +52,10 @@ final class ItemStatistics implements Listener {
             statsLoaded.complete(null);
             if (!fromFile) flush();
         });
-        flushTask = Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin,
-                task -> flush(), 20 * 60 * 5L, 20 * 60 * 5L);
+        flushTask = Bukkit.getGlobalRegionScheduler().runAtFixedRate(plugin, task -> {
+            flush();
+            cleanupInactivePlayers();
+        }, 20 * 60 * 5L, 20 * 60 * 5L);
     }
 
     void shutdown() {
@@ -70,6 +74,25 @@ final class ItemStatistics implements Listener {
             testModePlayers.add(player.getUniqueId());
             player.sendMessage("§aТестовый режим предметов включён.");
         }
+    }
+
+    /** Публичный снимок использований игрока (профиль, контракты, плейсхолдеры). */
+    public Map<String, Long> playerUses(UUID playerId) {
+        Map<String, Long> raw = playerUses.get(playerId);
+        return raw == null ? Map.of() : new HashMap<>(raw);
+    }
+
+    /** Публичный снимок глобальных использований. */
+    public Map<String, Long> globalUses() {
+        return new HashMap<>(globalUses);
+    }
+
+    public long globalUses(String itemId) {
+        return globalUses.getOrDefault(itemId, 0L);
+    }
+
+    public boolean isInTestMode(UUID playerId) {
+        return testModePlayers.contains(playerId);
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = false)
@@ -193,7 +216,7 @@ final class ItemStatistics implements Listener {
             String report = createReport(target);
             sendSafely(requester, target, report);
         }, () -> sendSafely(requester, target,
-                "§cИгрок вышёл до чтения статистики.")));
+                "§cИгрок вышел до чтения статистики.")));
     }
 
     private String createReport(Player player) {
@@ -226,6 +249,15 @@ final class ItemStatistics implements Listener {
             Bukkit.getGlobalRegionScheduler().run(plugin, task ->
                     requester.sendMessage(message));
         }
+    }
+
+    private void cleanupInactivePlayers() {
+        if (playerUses.size() <= MAX_PLAYER_ENTRIES) return;
+        Set<UUID> online = new HashSet<>();
+        for (Player player : Bukkit.getOnlinePlayers()) online.add(player.getUniqueId());
+        playerUses.keySet().removeIf(id -> !online.contains(id));
+        plugin.getLogger().info("ItemStatistics: cleaned inactive player entries; remaining "
+                + playerUses.size());
     }
 
     private void flush() {

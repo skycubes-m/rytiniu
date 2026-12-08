@@ -1,0 +1,236 @@
+# Настройки предметов (live-редактор).
+# Каждый предмет:
+#   cooldown        — КД в тиках (20 тиков = 1 сек). 0 = без КД.
+#   cooldown-group  — группа КД (например, "movement" — общий КД для рывков). "" = без группы.
+#   radius          — радиус действия (для AoE). -1 = не используется.
+#   enabled         — вкл/выкл предмет.
+#   hidden          — скрыть из меню /lootbox /stats (но не из админ-меню).
+#   permission      — право для использования ("" = без права).
+#   display-name    — отображаемое имя (переопределяет стандартное).
+#   lore            — список строк лора (переопределяет стандартный).
+#   rarity          — редкость (COMMON, UNCOMMON, RARE, EPIC, LEGENDARY).
+#   category        — категория (combat, movement, utility, consumable, misc).
+#   tags            — список тегов (для поиска/фильтра).
+#   max-stack       — максимальный стак (1-64).
+#   enchantments    — зачарования по умолчанию (ENCHANTMENT:level).
+#   sound-use       — звук при использовании ("" = стандартный).
+#   particle-use    — частица при использовании ("" = стандартная).
+#   weight          — вес в лутбоксах (если предмет участвует).
+#   loot-chance     — шанс выпадения в лутбоксах (0-100).
+items:
+  wind_blade:
+    cooldown: 0
+    cooldown-group: ""
+    radius: -1
+    enabled: true
+    hidden: false
+    permission: ""
+    display-name: "Клинок Вихря"
+    lore: ["Отбрасывает врагов", "Даёт Скорость II"]
+    rarity: RARE
+    category: combat
+    tags: ["sword", "wind", "melee"]
+    max-stack: 1
+    enchantments: {SHARPNESS: 3, UNBREAKING: 3}
+    sound-use: "ENTITY_PLAYER_ATTACK_SWEEP"
+    particle-use: "SWEEP_ATTACK"
+    weight: 55
+    loot-chance: 100
+  thunder_staff:
+    cooldown: 100
+    cooldown-group: ""
+    radius: -1
+    enabled: true
+    hidden: false
+    permission: ""
+    display-name: "Посох Грома"
+    lore: ["ПКМ — вызывает молнию"]
+    rarity: EPIC
+    category: combat
+    tags: ["staff", "lightning", "magic"]
+    max-stack: 1
+    enchantments: {}
+    sound-use: "ENTITY_LIGHTNING_BOLT_THUNDER"
+    particle-use: "ELECTRIC_SPARK"
+    weight: 25
+    loot-chance: 100
+  shadow_web:
+    cooldown: 200
+    cooldown-group: ""
+    radius: 5
+    enabled: true
+    hidden: false
+    permission: ""
+    display-name: "Паутина Теней"
+    lore: ["ПКМ — замедляет и слепит врагов"]
+    rarity: RARE
+    category: combat
+    tags: ["aoe", "debuff", "dark"]
+    max-stack: 1
+    enchantments: {}
+    sound-use: "ENTITY_SPIDER_AMBIENT"
+    particle-use: "SMOKE"
+    weight: 25
+    loot-chance: 100
+  tide_staff:
+    cooldown: 160
+    cooldown-group: ""
+    radius: 5
+    enabled: true
+    hidden: false
+    permission: ""
+    display-name: "Посох Прилива"
+    lore: ["ПКМ — волна воды отбрасывает врагов"]
+    rarity: RARE
+    category: combat
+    tags: ["aoe", "water", "knockback"]
+    max-stack: 1
+    enchantments: {}
+    sound-use: "ITEM_BUCKET_EMPTY"
+    particle-use: "SPLASH"
+    weight: 25
+    loot-chance: 100
+  dark_orb:
+    cooldown: 600
+    cooldown-group: ""
+    radius: 10
+    enabled: true
+    hidden: false
+    permission: ""
+    display-name: "Сфера Тьмы"
+    lore: ["ПКМ — гасит источники света"]
+    rarity: EPIC
+    category: utility
+    tags: ["light", "dark", "aoe"]
+    max-stack: 1
+    enchantments: {}
+    sound-use: "ENTITY_ENDER_DRAGON_GROWL"
+    particle-use: "SMOKE"
+    weight: 7
+    loot-chance: 100
+  life_seed:
+    cooldown: 100
+    cooldown-group: ""
+    radius: 8
+    enabled: true
+    hidden: false
+    permission: ""
+    display-name: "Семя Жизни"
+    lore: ["ПКМ — мгновенно выращивает культуры"]
+    rarity: UNCOMMON
+    category: utility
+    tags: ["farming", "nature", "aoe"]
+    max-stack: 1
+    enchantments: {}
+    sound-use: "BLOCK_GRASS_BREAK"
+    particle-use: "HAPPY_VILLAGER"
+    weight: 12
+    loot-chance: 100
+  singularity_orb:
+    cooldown: 400
+    cooldown-group: ""
+    radius: 7
+    enabled: true
+    hidden: false
+    permission: ""
+    display-name: "Сфера Сингулярности"
+    lore: ["ПКМ — притягивает врагов"]
+    rarity: EPIC
+    category: combat
+    tags: ["aoe", "pull", "magic"]
+    max-stack: 1
+    enchantments: {}
+    sound-use: "BLOCK_RESPAWN_ANCHOR_DEPLETE"
+    particle-use: "PORTAL"
+    weight: 7
+    loot-chance: 100
+  frost_orb:
+    cooldown: 300
+    cooldown-group: ""
+    radius: 6
+    enabled: true
+    hidden: false
+    permission: ""
+    display-name: "Ледяная сфера"
+    lore: ["ПКМ — замедляет и ослабляет врагов"]
+    rarity: RARE
+    category: combat
+    tags: ["aoe", "ice", "debuff"]
+    max-stack: 1
+    enchantments: {}
+    sound-use: "BLOCK_GLASS_BREAK"
+    particle-use: "SNOWFLAKE"
+    weight: 12
+    loot-chance: 100
+  star_dash:
+    cooldown: 600
+    cooldown-group: "movement"
+    radius: -1
+    enabled: true
+    hidden: false
+    permission: ""
+    display-name: "Звёздный рывок"
+    lore: ["ПКМ — рывок вперёд"]
+    rarity: RARE
+    category: movement
+    tags: ["dash", "teleport", "movement"]
+    max-stack: 1
+    enchantments: {UNBREAKING: 3}
+    sound-use: "ENTITY_ENDERMAN_TELEPORT"
+    particle-use: "END_ROD"
+    weight: 12
+    loot-chance: 100
+  vortex_scroll:
+    cooldown: 200
+    cooldown-group: "movement"
+    radius: 10
+    enabled: true
+    hidden: false
+    permission: ""
+    display-name: "Свиток Вихря"
+    lore: ["ПКМ — телепорт на 10 блоков"]
+    rarity: COMMON
+    category: movement
+    tags: ["teleport", "scroll", "single-use"]
+    max-stack: 16
+    enchantments: {}
+    sound-use: "ENTITY_ENDERMAN_TELEPORT"
+    particle-use: "PORTAL"
+    weight: 55
+    loot-chance: 100
+  berserker_heart:
+    cooldown: 900
+    cooldown-group: "combat_buff"
+    radius: -1
+    enabled: true
+    hidden: false
+    permission: ""
+    display-name: "Сердце Берсерка"
+    lore: ["ПКМ — Сила II + Скорость II", "затем Слабость на 4 сек"]
+    rarity: EPIC
+    category: consumable
+    tags: ["buff", "combat", "consume"]
+    max-stack: 1
+    enchantments: {}
+    sound-use: "ITEM_TOTEM_USE"
+    particle-use: "FLAME"
+    weight: 7
+    loot-chance: 100
+  hunter_eye:
+    cooldown: 400
+    cooldown-group: ""
+    radius: 12
+    enabled: true
+    hidden: false
+    permission: ""
+    display-name: "Светяшка"
+    lore: ["ПКМ — подсвечивает существ"]
+    rarity: COMMON
+    category: utility
+    tags: ["reveal", "utility", "aoe"]
+    max-stack: 1
+    enchantments: {}
+    sound-use: "ITEM_SPYGLASS_USE"
+    particle-use: "END_ROD"
+    weight: 55
+    loot-chance: 100

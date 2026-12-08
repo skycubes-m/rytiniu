@@ -1,5 +1,6 @@
 package ru.rytiniu;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.function.Supplier;
@@ -34,7 +35,6 @@ final class AdminMenu implements Listener {
     private static final String ADMIN_PERMISSION = RytiniuPlugin.ADMIN_PERMISSION;
     private static final String CRAFTS_PERMISSION = "rytiniu.crafts";
 
-    // --- Ключи предметов ---
     public static final NamespacedKey INFINITE_WIND_CHARGE_KEY = new NamespacedKey("rytiniu", "infinite_wind_charge");
     public static final NamespacedKey WIND_BLADE_KEY = new NamespacedKey("rytiniu", "wind_blade");
     public static final NamespacedKey SKY_SHIELD_KEY = new NamespacedKey("rytiniu", "sky_shield");
@@ -64,6 +64,7 @@ final class AdminMenu implements Listener {
     public static final NamespacedKey RIFT_SIGIL_KEY = new NamespacedKey("rytiniu", "rift_sigil");
     public static final NamespacedKey PHOENIX_FEATHER_KEY = new NamespacedKey("rytiniu", "phoenix_feather");
     public static final NamespacedKey AURORA_TOTEM_KEY = new NamespacedKey("rytiniu", "aurora_totem");
+    public static final NamespacedKey MULTITOOL_KEY = new NamespacedKey("rytiniu", "multitool");
     public static final NamespacedKey ITEM_RARITY_KEY = new NamespacedKey("rytiniu", "item_rarity");
     public static final NamespacedKey ITEM_ID_KEY = new NamespacedKey("rytiniu", "item_id");
 
@@ -95,85 +96,88 @@ final class AdminMenu implements Listener {
 
         itemEntries = createItemEntries();
 
-        mainMenu = createInventory(MenuType.MAIN, 0, 45,
-                Component.text("✦ Rytiniu ✦", NamedTextColor.DARK_AQUA));
+        // Главное меню — 54 слота, 6 категорий.
+        mainMenu = createInventory(MenuType.MAIN, 0, 54, Component.text("✦ Rytiniu | Админ ✦", NamedTextColor.DARK_AQUA));
         decorate(mainMenu);
-        mainMenu.setItem(11, createItem(Material.WIND_CHARGE, "Кастомные предметы", NamedTextColor.AQUA,
+
+        // Категория: Предметы
+        mainMenu.setItem(10, createItem(Material.WIND_CHARGE, "Кастомные предметы", NamedTextColor.AQUA,
                 "Все уникальные предметы плагина", "Открыть"));
-        mainMenu.setItem(13, createItem(Material.CRAFTING_TABLE, "Кастомные крафты", NamedTextColor.GREEN,
+        mainMenu.setItem(11, createItem(Material.CRAFTING_TABLE, "Кастомные крафты", NamedTextColor.GREEN,
                 "Включение/выключение рецептов", "Открыть"));
-        mainMenu.setItem(15, createItem(Material.ENCHANTED_BOOK, "Зачарованные предметы", NamedTextColor.LIGHT_PURPLE,
+        mainMenu.setItem(12, createItem(Material.ENCHANTED_BOOK, "Зачарованные предметы", NamedTextColor.LIGHT_PURPLE,
                 "Готовые предметы с зачарованиями", "Открыть"));
+        mainMenu.setItem(13, createItem(Material.REDSTONE_TORCH, "Настройки предметов", NamedTextColor.AQUA,
+                "КД, радиус, вкл/выкл, редкость, теги", "Открыть"));
+
+        // Категория: Экономика
         mainMenu.setItem(19, createItem(Material.CHEST, "Лутбоксы и редкости", NamedTextColor.GOLD,
                 "Открыть лутбоксы и смотреть счётчики", "Открыть"));
-        mainMenu.setItem(21, createItem(Material.NETHERITE_CHESTPLATE, "Донат-наборы", NamedTextColor.LIGHT_PURPLE,
+        mainMenu.setItem(20, createItem(Material.NETHERITE_CHESTPLATE, "Донат-наборы", NamedTextColor.LIGHT_PURPLE,
                 "Открыть отдельное меню наборов", "Открыть"));
-        mainMenu.setItem(23, createItem(Material.COMPARATOR, "Инструменты администратора", NamedTextColor.GOLD,
-                "Здоровье, полёт, опыт и другие действия", "Открыть"));
-        mainMenu.setItem(25, createItem(Material.ENCHANTING_TABLE, "Настройки зачарований", NamedTextColor.GOLD,
-                "Переключатели пассивных эффектов", "Открыть"));
-        mainMenu.setItem(27, createItem(Material.WRITABLE_BOOK, "Ошибки предметов", NamedTextColor.RED,
-                "Просмотр сохранённых ошибок предметов", "/skyb errors"));
-        mainMenu.setItem(29, createItem(Material.CLOCK, "Сбросить мои КД", NamedTextColor.YELLOW,
-                "Сбрасывает все кулдауны", "Нажми"));
-        mainMenu.setItem(33, createItem(Material.NETHER_STAR, "Активные связи", NamedTextColor.LIGHT_PURPLE,
-                "Показать связи Нитью Судьбы", "Нажми"));
-        mainMenu.setItem(35, createItem(Material.SPYGLASS, "Тест предметов", NamedTextColor.YELLOW,
-                "Диагностика ПКМ и KД с КД-обходом для админа", "Переключить"));
+        mainMenu.setItem(21, createItem(Material.GOLD_INGOT, "Ключи", NamedTextColor.GOLD,
+                "Выдать ключи игроку", "/skyb key give"));
+        mainMenu.setItem(22, createItem(Material.WRITABLE_BOOK, "Контракты", NamedTextColor.GOLD,
+                "Ежедневные задания и награды", "Открыть"));
 
-        craftsMenu = createInventory(MenuType.CRAFTS, 0, 45,
-                Component.text("✦ Rytiniu | Крафты ✦", NamedTextColor.GREEN));
+        // Категория: Игроки
+        mainMenu.setItem(28, createItem(Material.PLAYER_HEAD, "Мой профиль", NamedTextColor.AQUA,
+                "Время в игре, убийства, смерти", "Открыть"));
+        mainMenu.setItem(29, createItem(Material.NETHER_STAR, "Активные связи", NamedTextColor.LIGHT_PURPLE,
+                "Показать связи Нитью Судьбы", "Нажми"));
+        mainMenu.setItem(30, createItem(Material.CLOCK, "Сбросить мои КД", NamedTextColor.YELLOW,
+                "Сбрасывает все кулдауны", "Нажми"));
+
+        // Категория: Мир
+        mainMenu.setItem(37, createItem(Material.ENCHANTING_TABLE, "Настройки зачарований", NamedTextColor.GOLD,
+                "Переключатели пассивных эффектов", "Открыть"));
+        mainMenu.setItem(38, createItem(Material.COMPARATOR, "Инструменты администратора", NamedTextColor.GOLD,
+                "Здоровье, полёт, опыт и другие действия", "Открыть"));
+        mainMenu.setItem(39, createItem(Material.SNOWBALL, "Новогодняя ёлка", NamedTextColor.GREEN,
+                "Настройка ёлки и подарков", "/ny info"));
+
+        // Категория: Отладка
+        mainMenu.setItem(46, createItem(Material.SPYGLASS, "Тест предметов", NamedTextColor.YELLOW,
+                "Диагностика ПКМ и КД с обходом", "Переключить"));
+        mainMenu.setItem(47, createItem(Material.REDSTONE, "Ошибки предметов", NamedTextColor.RED,
+                "Просмотр сохранённых ошибок", "/skyb errors"));
+        mainMenu.setItem(48, createItem(Material.FEATHER, "Тест-арена", NamedTextColor.AQUA,
+                "Телепорт на арену с обходом КД", "/skyb test"));
+
+        craftsMenu = createInventory(MenuType.CRAFTS, 0, 45, Component.text("✦ Rytiniu | Крафты ✦", NamedTextColor.GREEN));
         decorate(craftsMenu);
         craftsMenu.setItem(40, createBackButton());
         refreshCrafts();
 
-        enchItemsMenu = createInventory(MenuType.ENCHANTED_ITEMS, 0, 45,
-                Component.text("✦ Rytiniu | Зачарованные ✦", NamedTextColor.LIGHT_PURPLE));
+        enchItemsMenu = createInventory(MenuType.ENCHANTED_ITEMS, 0, 45, Component.text("✦ Rytiniu | Зачарованные ✦", NamedTextColor.LIGHT_PURPLE));
         decorate(enchItemsMenu);
         enchItemsMenu.setItem(11, createWindStepBoots(true));
         enchItemsMenu.setItem(13, createSpiderHelmet(true));
         enchItemsMenu.setItem(15, createFireTrailBlade(true));
         enchItemsMenu.setItem(40, createBackButton());
 
-        enchTogglesMenu = createInventory(MenuType.ENCHANT_TOGGLES, 0, 27,
-                Component.text("✦ Rytiniu | Энчанты ✦", NamedTextColor.GOLD));
+        enchTogglesMenu = createInventory(MenuType.ENCHANT_TOGGLES, 0, 27, Component.text("✦ Rytiniu | Энчанты ✦", NamedTextColor.GOLD));
         decorate(enchTogglesMenu);
         enchTogglesMenu.setItem(22, createBackButton());
         refreshEnchToggles();
 
-        adminToolsMenu = createInventory(MenuType.ADMIN_TOOLS, 0, 54,
-                Component.text("✦ Инструменты администратора ✦", NamedTextColor.GOLD));
+        adminToolsMenu = createInventory(MenuType.ADMIN_TOOLS, 0, 54, Component.text("✦ Инструменты администратора ✦", NamedTextColor.GOLD));
         decorate(adminToolsMenu);
-        adminToolsMenu.setItem(11, createItem(Material.GOLDEN_APPLE, "Восстановить здоровье", NamedTextColor.RED,
-                "Полностью восстановить здоровье", "Нажми"));
-        adminToolsMenu.setItem(13, createItem(Material.COOKED_BEEF, "Восстановить сытость", NamedTextColor.GOLD,
-                "Заполнить голод и насыщение", "Нажми"));
-        adminToolsMenu.setItem(15, createItem(Material.MILK_BUCKET, "Снять эффекты", NamedTextColor.WHITE,
-                "Удалить все активные эффекты зелий", "Нажми"));
-        adminToolsMenu.setItem(19, createItem(Material.ANVIL, "Починить предмет", NamedTextColor.AQUA,
-                "Починить предмет в основной руке", "Нажми"));
-        adminToolsMenu.setItem(21, createItem(Material.FEATHER, "Переключить полёт", NamedTextColor.AQUA,
-                "Включить или выключить полёт", "Нажми"));
-        adminToolsMenu.setItem(23, createItem(Material.GRASS_BLOCK, "Режим игры", NamedTextColor.GREEN,
-                "Переключить Выживание и Творческий режим", "Нажми"));
-        adminToolsMenu.setItem(25, createItem(Material.EXPERIENCE_BOTTLE, "Добавить 10 уровней", NamedTextColor.GREEN,
-                "Получить 10 уровней опыта", "Нажми"));
-        adminToolsMenu.setItem(29, createItem(Material.ENDER_CHEST, "Эндер-сундук", NamedTextColor.DARK_PURPLE,
-                "Открыть свой эндер-сундук", "Открыть"));
-        adminToolsMenu.setItem(31, createItem(Material.CRAFTING_TABLE, "Верстак", NamedTextColor.YELLOW,
-                "Открыть верстак", "Открыть"));
-        adminToolsMenu.setItem(33, createItem(Material.RED_BED, "Точка возрождения", NamedTextColor.LIGHT_PURPLE,
-                "Установить возрождение в текущем месте", "Нажми"));
-        adminToolsMenu.setItem(37, createItem(Material.COMPASS, "К мировому спавну", NamedTextColor.AQUA,
-                "Телепортироваться к точке появления мира", "Нажми"));
-        adminToolsMenu.setItem(38, createItem(Material.CLOCK, "Установить день", NamedTextColor.YELLOW,
-                "Установить время мира на утро", "Нажми"));
-        adminToolsMenu.setItem(39, createItem(Material.BUCKET, "Очистить погоду", NamedTextColor.BLUE,
-                "Отключить дождь и грозу на 10 минут", "Нажми"));
-        adminToolsMenu.setItem(41, createItem(Material.IRON_CHESTPLATE, "Починить броню", NamedTextColor.AQUA,
-                "Починить надетую броню", "Нажми"));
-        adminToolsMenu.setItem(42, createItem(Material.GLOWSTONE_DUST, "Ночное зрение", NamedTextColor.LIGHT_PURPLE,
-                "Включить или выключить ночное зрение", "Нажми"));
+        adminToolsMenu.setItem(11, createItem(Material.GOLDEN_APPLE, "Восстановить здоровье", NamedTextColor.RED, "Полностью восстановить здоровье", "Нажми"));
+        adminToolsMenu.setItem(13, createItem(Material.COOKED_BEEF, "Восстановить сытость", NamedTextColor.GOLD, "Заполнить голод и насыщение", "Нажми"));
+        adminToolsMenu.setItem(15, createItem(Material.MILK_BUCKET, "Снять эффекты", NamedTextColor.WHITE, "Удалить все активные эффекты зелий", "Нажми"));
+        adminToolsMenu.setItem(19, createItem(Material.ANVIL, "Починить предмет", NamedTextColor.AQUA, "Починить предмет в основной руке", "Нажми"));
+        adminToolsMenu.setItem(21, createItem(Material.FEATHER, "Переключить полёт", NamedTextColor.AQUA, "Включить или выключить полёт", "Нажми"));
+        adminToolsMenu.setItem(23, createItem(Material.GRASS_BLOCK, "Режим игры", NamedTextColor.GREEN, "Переключить Выживание и Творческий режим", "Нажми"));
+        adminToolsMenu.setItem(25, createItem(Material.EXPERIENCE_BOTTLE, "Добавить 10 уровней", NamedTextColor.GREEN, "Получить 10 уровней опыта", "Нажми"));
+        adminToolsMenu.setItem(29, createItem(Material.ENDER_CHEST, "Эндер-сундук", NamedTextColor.DARK_PURPLE, "Открыть свой эндер-сундук", "Открыть"));
+        adminToolsMenu.setItem(31, createItem(Material.CRAFTING_TABLE, "Верстак", NamedTextColor.YELLOW, "Открыть верстак", "Открыть"));
+        adminToolsMenu.setItem(33, createItem(Material.RED_BED, "Точка возрождения", NamedTextColor.LIGHT_PURPLE, "Установить возрождение в текущем месте", "Нажми"));
+        adminToolsMenu.setItem(37, createItem(Material.COMPASS, "К мировому спавну", NamedTextColor.AQUA, "Телепортироваться к точке появления мира", "Нажми"));
+        adminToolsMenu.setItem(38, createItem(Material.CLOCK, "Установить день", NamedTextColor.YELLOW, "Установить время мира на утро", "Нажми"));
+        adminToolsMenu.setItem(39, createItem(Material.BUCKET, "Очистить погоду", NamedTextColor.BLUE, "Отключить дождь и грозу на 10 минут", "Нажми"));
+        adminToolsMenu.setItem(41, createItem(Material.IRON_CHESTPLATE, "Починить броню", NamedTextColor.AQUA, "Починить надетую броню", "Нажми"));
+        adminToolsMenu.setItem(42, createItem(Material.GLOWSTONE_DUST, "Ночное зрение", NamedTextColor.LIGHT_PURPLE, "Включить или выключить ночное зрение", "Нажми"));
         adminToolsMenu.setItem(49, createBackButton());
     }
 
@@ -237,10 +241,7 @@ final class AdminMenu implements Listener {
         int slot = event.getRawSlot();
         if (slot < 0 || slot >= top.getSize()) return;
 
-        if (slot == backSlot(holder.type)) {
-            openMain(player);
-            return;
-        }
+        if (slot == backSlot(holder.type)) { openMain(player); return; }
 
         switch (holder.type) {
             case MAIN -> handleMainClick(player, slot);
@@ -255,71 +256,42 @@ final class AdminMenu implements Listener {
     private void handleMainClick(Player player, int slot) {
         if (!requirePermission(player, ADMIN_PERMISSION, true, "§cНедостаточно прав.")) return;
         switch (slot) {
-            case 11 -> openItems(player);
-            case 13 -> openCrafts(player);
-            case 15 -> openEnchItems(player);
+            case 10 -> openItems(player);
+            case 11 -> openCrafts(player);
+            case 12 -> openEnchItems(player);
+            case 13 -> { player.closeInventory(); plugin.getItemSettingsMenu().openList(player); }
             case 19 -> plugin.openLootMenu(player);
-            case 21 -> plugin.getDonorKitMenu().open(player);
-            case 23 -> player.openInventory(adminToolsMenu);
-            case 25 -> openEnchToggles(player);
-            case 27 -> plugin.getErrorLogManager().open(player);
-            case 35 -> {
-                plugin.getItemStatistics().toggleTestMode(player);
-                openMain(player);
-            }
-            case 29 -> {
-                cooldowns.clear(player);
-                player.sendMessage("§aТвои КД сброшены.");
-                player.closeInventory();
-            }
-            case 33 -> showActiveLinks(player);
+            case 20 -> plugin.getDonorKitMenu().open(player);
+            case 21 -> player.sendMessage("§e/skyb key give <player> <box> <rarity> [amount]");
+            case 22 -> { player.closeInventory(); plugin.getContractManager().open(player); }
+            case 28 -> { player.closeInventory(); plugin.getProfileMenu().open(player, player); }
+            case 29 -> showActiveLinks(player);
+            case 30 -> { cooldowns.clear(player); player.sendMessage("§aТвои КД сброшены."); player.closeInventory(); }
+            case 37 -> openEnchToggles(player);
+            case 38 -> player.openInventory(adminToolsMenu);
+            case 39 -> player.performCommand("ny info");
+            case 46 -> { plugin.getItemStatistics().toggleTestMode(player); openMain(player); }
+            case 47 -> plugin.getErrorLogManager().open(player);
+            case 48 -> player.performCommand("skyb test");
         }
     }
 
     private void handleAdminToolClick(Player player, int slot) {
         if (!requirePermission(player, ADMIN_PERMISSION, true, "§cНедостаточно прав.")) return;
         switch (slot) {
-            case 11 -> {
-                AttributeInstance maxHealth = player.getAttribute(Attribute.MAX_HEALTH);
-                if (maxHealth != null) player.setHealth(maxHealth.getValue());
-                player.sendMessage("§aЗдоровье восстановлено.");
-            }
-            case 13 -> {
-                player.setFoodLevel(20);
-                player.setSaturation(20.0f);
-                player.setExhaustion(0.0f);
-                player.sendMessage("§aГолод и насыщение восстановлены.");
-            }
-            case 15 -> {
-                player.clearActivePotionEffects();
-                player.sendMessage("§aЭффекты зелий сняты.");
-            }
+            case 11 -> { AttributeInstance m = player.getAttribute(Attribute.MAX_HEALTH); if (m != null) player.setHealth(m.getValue()); player.sendMessage("§aЗдоровье восстановлено."); }
+            case 13 -> { player.setFoodLevel(20); player.setSaturation(20f); player.setExhaustion(0f); player.sendMessage("§aГолод восстановлен."); }
+            case 15 -> { player.clearActivePotionEffects(); player.sendMessage("§aЭффекты сняты."); }
             case 19 -> repairHeldItem(player);
-            case 21 -> {
-                boolean canFly = !player.getAllowFlight();
-                player.setAllowFlight(canFly);
-                if (!canFly && player.isFlying()) player.setFlying(false);
-                player.sendMessage(canFly ? "§aПолёт включён." : "§eПолёт выключен.");
-            }
-            case 23 -> {
-                GameMode gameMode = player.getGameMode() == GameMode.CREATIVE
-                        ? GameMode.SURVIVAL : GameMode.CREATIVE;
-                player.setGameMode(gameMode);
-                player.sendMessage("§aРежим игры: " + gameMode.name());
-            }
-            case 25 -> {
-                player.giveExpLevels(10);
-                player.sendMessage("§aДобавлено 10 уровней опыта.");
-            }
+            case 21 -> { boolean f = !player.getAllowFlight(); player.setAllowFlight(f); if (!f && player.isFlying()) player.setFlying(false); player.sendMessage(f ? "§aПолёт включён." : "§eПолёт выключен."); }
+            case 23 -> { GameMode gm = player.getGameMode() == GameMode.CREATIVE ? GameMode.SURVIVAL : GameMode.CREATIVE; player.setGameMode(gm); player.sendMessage("§aРежим: " + gm.name()); }
+            case 25 -> { player.giveExpLevels(10); player.sendMessage("§a+10 уровней."); }
             case 29 -> player.openInventory(player.getEnderChest());
             case 31 -> player.openWorkbench(null, true);
-            case 33 -> {
-                player.setBedSpawnLocation(player.getLocation(), true);
-                player.sendMessage("§aТочка возрождения установлена.");
-            }
-            case 37 -> teleportToWorldSpawn(player);
-            case 38 -> setWorldTime(player, 1000L);
-            case 39 -> clearWorldWeather(player);
+            case 33 -> { player.setBedSpawnLocation(player.getLocation(), true); player.sendMessage("§aТочка возрождения."); }
+            case 37 -> { Location s = player.getWorld().getSpawnLocation(); player.teleportAsync(s); player.sendMessage("§aК спавну."); }
+            case 38 -> { Bukkit.getGlobalRegionScheduler().run(plugin, t -> player.getWorld().setTime(1000L)); player.sendMessage("§aДень."); }
+            case 39 -> { Bukkit.getGlobalRegionScheduler().run(plugin, t -> { player.getWorld().setStorm(false); player.getWorld().setThundering(false); player.getWorld().setClearWeatherDuration(20*60*10); }); player.sendMessage("§aПогода очищена."); }
             case 41 -> repairArmor(player);
             case 42 -> toggleNightVision(player);
         }
@@ -327,56 +299,22 @@ final class AdminMenu implements Listener {
 
     private void repairHeldItem(Player player) {
         ItemStack item = player.getInventory().getItemInMainHand();
-        if (item.getType().isAir() || !(item.getItemMeta() instanceof Damageable damageable)
-                || damageable.getDamage() == 0) {
-            player.sendMessage("§cВ основной руке нет повреждённого предмета.");
-            return;
+        if (item.getType().isAir() || !(item.getItemMeta() instanceof Damageable d) || d.getDamage() == 0) {
+            player.sendMessage("§cНет повреждённого предмета в руке."); return;
         }
-        damageable.setDamage(0);
-        item.setItemMeta(damageable);
-        player.sendMessage("§aПредмет починен.");
-    }
-
-    private void teleportToWorldSpawn(Player player) {
-        Location spawn = player.getWorld().getSpawnLocation();
-        player.teleportAsync(spawn, PlayerTeleportEvent.TeleportCause.PLUGIN).thenAccept(success ->
-                player.getScheduler().run(plugin, task -> {
-                    if (success) player.sendMessage("§aТелепортировано к мировому спавну.");
-                    else player.sendMessage("§cНе удалось телепортироваться к мировому спавну.");
-                }, null));
-    }
-
-    private void setWorldTime(Player player, long time) {
-        var world = player.getWorld();
-        Bukkit.getGlobalRegionScheduler().run(plugin, task -> world.setTime(time));
-        player.sendMessage("§aВремя мира установлено на день.");
-    }
-
-    private void clearWorldWeather(Player player) {
-        var world = player.getWorld();
-        Bukkit.getGlobalRegionScheduler().run(plugin, task -> {
-            world.setStorm(false);
-            world.setThundering(false);
-            world.setClearWeatherDuration(20 * 60 * 10);
-        });
-        player.sendMessage("§aДождь и гроза отключены на 10 минут.");
+        d.setDamage(0); item.setItemMeta(d); player.sendMessage("§aПочинено.");
     }
 
     private void repairArmor(Player player) {
         int repaired = 0;
         ItemStack[] armor = player.getInventory().getArmorContents();
         for (ItemStack item : armor) {
-            if (item == null || item.getType().isAir()
-                    || !(item.getItemMeta() instanceof Damageable damageable)
-                    || damageable.getDamage() == 0) continue;
-            damageable.setDamage(0);
-            item.setItemMeta(damageable);
-            repaired++;
+            if (item == null || item.getType().isAir()) continue;
+            if (!(item.getItemMeta() instanceof Damageable d) || d.getDamage() == 0) continue;
+            d.setDamage(0); item.setItemMeta(d); repaired++;
         }
         player.getInventory().setArmorContents(armor);
-        player.sendMessage(repaired == 0
-                ? "§eПовреждённой брони нет."
-                : "§aПочинено предметов брони: " + repaired + ".");
+        player.sendMessage(repaired == 0 ? "§eБроня цела." : "§aПочинено: " + repaired);
     }
 
     private void toggleNightVision(Player player) {
@@ -384,26 +322,20 @@ final class AdminMenu implements Listener {
             player.removePotionEffect(PotionEffectType.NIGHT_VISION);
             player.sendMessage("§eНочное зрение выключено.");
         } else {
-            player.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, 20 * 60 * 60 * 12,
-                    0, false, false, true));
-            player.sendMessage("§aНочное зрение включено на 12 часов.");
+            player.addPotionEffect(new PotionEffect(PotionEffectType.NIGHT_VISION, 20*60*60*12, 0, false, false, true));
+            player.sendMessage("§aНочное зрение на 12 часов.");
         }
     }
 
     private void handleItemClick(Player player, int page, int slot) {
         if (!requirePermission(player, ADMIN_PERMISSION, true, "§cНедостаточно прав.")) return;
-        if (slot == 49) {
-            openMain(player);
-        } else if (slot == 48 && page + 1 < itemPageCount()) {
-            openItemPage(player, page + 1);
-        } else if (slot == 47 && page > 0) {
-            openItemPage(player, page - 1);
-        } else {
-            int contentIndex = CONTENT_SLOTS.indexOf(slot);
-            int entryIndex = page * CONTENT_SLOTS.size() + contentIndex;
-            if (contentIndex >= 0 && entryIndex < itemEntries.size()) {
-                giveItem(player, itemEntries.get(entryIndex).grantedItem.get());
-            }
+        if (slot == 49) { openMain(player); return; }
+        if (slot == 48 && page + 1 < itemPageCount()) { openItemPage(player, page + 1); return; }
+        if (slot == 47 && page > 0) { openItemPage(player, page - 1); return; }
+        int contentIndex = CONTENT_SLOTS.indexOf(slot);
+        int entryIndex = page * CONTENT_SLOTS.size() + contentIndex;
+        if (contentIndex >= 0 && entryIndex < itemEntries.size()) {
+            giveItem(player, itemEntries.get(entryIndex).grantedItem.get());
         }
     }
 
@@ -418,83 +350,53 @@ final class AdminMenu implements Listener {
 
     private void handleCraftClick(Player player, int slot) {
         if (!player.hasPermission(CRAFTS_PERMISSION) && !player.hasPermission(ADMIN_PERMISSION)) {
-            player.sendMessage("§cНедостаточно прав на изменение крафтов.");
-            return;
+            player.sendMessage("§cНедостаточно прав на изменение крафтов."); return;
         }
         String id = switch (slot) {
-            case 10 -> "wind_blade";
-            case 11 -> "sky_shield";
-            case 12 -> "thunder_staff";
-            case 13 -> "fire_trail_blade";
-            case 14 -> "vortex_mace";
-            case 15 -> "shadow_web";
-            case 16 -> "tide_staff";
-            case 19 -> "vortex_scroll";
-            case 20 -> "dark_orb";
-            case 21 -> "life_seed";
-            case 22 -> "fate_link";
-            case 23 -> "wind_burst";
-            case 24 -> "bottle_of_wind";
-            case 25 -> "wind_powder";
-            case 28 -> "frost_orb";
-            case 29 -> "life_totem";
-            case 30 -> "hunter_eye";
-            case 31 -> "devourer_blade";
-            case 32 -> "berserker_heart";
-            case 33 -> "singularity_orb";
-            case 34 -> "rift_sigil";
-            case 38 -> "fate_lasso";
-            case 37 -> "star_dash";
-            default -> null;
+            case 10 -> "wind_blade"; case 11 -> "sky_shield"; case 12 -> "thunder_staff";
+            case 13 -> "fire_trail_blade"; case 14 -> "vortex_mace"; case 15 -> "shadow_web";
+            case 16 -> "tide_staff"; case 19 -> "vortex_scroll"; case 20 -> "dark_orb";
+            case 21 -> "life_seed"; case 22 -> "fate_link"; case 23 -> "wind_burst";
+            case 24 -> "bottle_of_wind"; case 25 -> "wind_powder"; case 28 -> "frost_orb";
+            case 29 -> "life_totem"; case 30 -> "hunter_eye"; case 31 -> "devourer_blade";
+            case 32 -> "berserker_heart"; case 33 -> "singularity_orb"; case 34 -> "rift_sigil";
+            case 38 -> "fate_lasso"; case 37 -> "star_dash"; default -> null;
         };
         if (id == null) return;
         boolean enabled = !craftManager.isEnabled(id);
         craftManager.setEnabled(id, enabled);
-        player.sendMessage("§aКрафт " + id + " теперь " + (enabled ? "§aвключен" : "§cвыключен") + "§a.");
+        player.sendMessage("§aКрафт " + id + ": " + (enabled ? "§aвкл" : "§cвыкл"));
         refreshCrafts();
     }
 
     private void handleEnchantmentToggleClick(Player player, int slot) {
         if (!requirePermission(player, ADMIN_PERMISSION, true, "§cНедостаточно прав.")) return;
-        String id = switch (slot) {
-            case 10 -> "fire_trail";
-            case 12 -> "wind_step";
-            case 14 -> "spider_sense";
-            default -> null;
-        };
+        String id = switch (slot) { case 10 -> "fire_trail"; case 12 -> "wind_step"; case 14 -> "spider_sense"; default -> null; };
         if (id == null) return;
         boolean enabled = !plugin.getConfig().getBoolean("enchantments." + id, true);
         plugin.getConfig().set("enchantments." + id, enabled);
         plugin.saveConfigAsync();
-        String name = switch (id) {
-            case "fire_trail" -> "Огненный след";
-            case "wind_step" -> "Ветряной шаг";
-            case "spider_sense" -> "Паучье Чутьё";
-            default -> id;
-        };
-        player.sendMessage("§aЗачарование " + name + " теперь " + (enabled ? "§aвключено" : "§cвыключено") + "§a.");
+        String name = switch (id) { case "fire_trail" -> "Огненный след"; case "wind_step" -> "Ветряной шаг"; case "spider_sense" -> "Паучье Чутьё"; default -> id; };
+        player.sendMessage("§a" + name + ": " + (enabled ? "§aвкл" : "§cвыкл"));
         refreshEnchToggles();
     }
 
     private void showActiveLinks(Player player) {
         var links = fateLinkManager.activeLinks();
-        if (links.isEmpty()) {
-            player.sendMessage("§7Активных связей нет.");
-            return;
-        }
-        player.sendMessage("§dАктивные связи (" + links.size() + "):");
+        if (links.isEmpty()) { player.sendMessage("§7Нет связей."); return; }
+        player.sendMessage("§dСвязи (" + links.size() + "):");
         for (FateLink link : links) {
-            long seconds = Math.max(0, (link.expiresAt - System.currentTimeMillis()) / 1000);
+            long s = Math.max(0, (link.expiresAt - System.currentTimeMillis()) / 1000);
             player.sendMessage("§7- §f" + fateLinkManager.playerName(link.a) + " §7↔ §f"
-                    + fateLinkManager.playerName(link.b) + " §7(" + seconds + "с)");
+                    + fateLinkManager.playerName(link.b) + " §7(" + s + "с)");
         }
         player.closeInventory();
     }
 
-    private boolean requirePermission(Player player, String permission, boolean closeOnFailure, String message) {
+    private boolean requirePermission(Player player, String permission, boolean close, String message) {
         if (player.hasPermission(permission)) return true;
         player.sendMessage(message);
-        if (closeOnFailure) player.closeInventory();
+        if (close) player.closeInventory();
         return false;
     }
 
@@ -505,88 +407,79 @@ final class AdminMenu implements Listener {
         decorate(inventory);
         int start = page * CONTENT_SLOTS.size();
         int end = Math.min(start + CONTENT_SLOTS.size(), itemEntries.size());
-        for (int i = start; i < end; i++) {
-            inventory.setItem(CONTENT_SLOTS.get(i - start), itemEntries.get(i).menuItem.get());
-        }
+        for (int i = start; i < end; i++) inventory.setItem(CONTENT_SLOTS.get(i - start), itemEntries.get(i).menuItem.get());
         inventory.setItem(49, createBackButton());
         if (page > 0) inventory.setItem(47, createPageButton("← Предыдущая"));
         if (page + 1 < itemPageCount()) inventory.setItem(48, createPageButton("Следующая →"));
         player.openInventory(inventory);
     }
 
-    private int itemPageCount() {
-        return (itemEntries.size() + CONTENT_SLOTS.size() - 1) / CONTENT_SLOTS.size();
-    }
+    private int itemPageCount() { return (itemEntries.size() + CONTENT_SLOTS.size() - 1) / CONTENT_SLOTS.size(); }
 
     private List<MenuItem> createItemEntries() {
-        return List.of(
-                    new MenuItem(() -> createWindCharge(true), () -> createWindCharge(false)),
-                    new MenuItem(() -> createBoots(true), () -> createBoots(false)),
-                    new MenuItem(() -> createWindBlade(true), () -> createWindBlade(false)),
-                    new MenuItem(() -> createThunderStaff(true), () -> createThunderStaff(false)),
-                    new MenuItem(() -> createSpear(true), () -> createSpear(false)),
-                    new MenuItem(() -> createSkyShield(true), () -> createSkyShield(false)),
-                    new MenuItem(() -> createVortexMace(true), () -> createVortexMace(false)),
-                    new MenuItem(() -> createShadowWeb(true), () -> createShadowWeb(false)),
-                    new MenuItem(() -> createTideStaff(true), () -> createTideStaff(false)),
-                    new MenuItem(() -> createVortexScroll(true), () -> createVortexScroll(false)),
-                    new MenuItem(() -> createDarkOrb(true), () -> createDarkOrb(false)),
-                    new MenuItem(() -> createLifeSeed(true), () -> createLifeSeed(false)),
-                    new MenuItem(() -> createGravityMace(true), () -> createGravityMace(false)),
-                    new MenuItem(() -> createFateLink(true), () -> createFateLink(false)),
-                    new MenuItem(() -> createWindBurst(true), () -> createWindBurst(false)),
-                    new MenuItem(() -> createBottleOfWind(true), () -> createBottleOfWind(false)),
-                    new MenuItem(() -> createWindPowder(true), () -> createWindPowder(false)),
-                    new MenuItem(() -> createFrostOrb(true), () -> createFrostOrb(false)),
-                    new MenuItem(() -> createLifeTotem(true), () -> createLifeTotem(false)),
-                    new MenuItem(() -> createHunterEye(true), () -> createHunterEye(false)),
-                    new MenuItem(() -> createDevourerBlade(true), () -> createDevourerBlade(false)),
-                    new MenuItem(() -> createBerserkerHeart(true), () -> createBerserkerHeart(false)),
-                    new MenuItem(() -> createSingularityOrb(true), () -> createSingularityOrb(false)),
-                    new MenuItem(() -> createRiftSigil(true), () -> createRiftSigil(false)),
-                    new MenuItem(() -> createPhoenixFeather(true), () -> createPhoenixFeather(false)),
-                    new MenuItem(() -> createAuroraTotem(true), () -> createAuroraTotem(false)),
-                    new MenuItem(() -> createFateLasso(true), () -> createFateLasso(false)),
-                    new MenuItem(() -> createStarDash(true), () -> createStarDash(false)),
-                    new MenuItem(() -> UtilityItems.createPortableCrafter(true), () -> UtilityItems.createPortableCrafter(false)),
-                    new MenuItem(() -> UtilityItems.createSmithingChart(true), () -> UtilityItems.createSmithingChart(false)),
-                    new MenuItem(() -> UtilityItems.createGardenSickle(true), () -> UtilityItems.createGardenSickle(false)),
-                    new MenuItem(() -> UtilityItems.createMinerScanner(true), () -> UtilityItems.createMinerScanner(false)),
-                    new MenuItem(() -> UtilityItems.createExperienceCrystal(true), () -> UtilityItems.createExperienceCrystal(false)),
-                    new MenuItem(() -> UtilityItems.createWeatherVane(true), () -> UtilityItems.createWeatherVane(false)),
-                    new MenuItem(() -> UtilityItems.createBrewingKit(true), () -> UtilityItems.createBrewingKit(false)),
-                    new MenuItem(() -> UtilityItems.createCampMarker(true), () -> UtilityItems.createCampMarker(false)),
-                    new MenuItem(() -> UtilityItems.createNaturalistGuide(true), () -> UtilityItems.createNaturalistGuide(false)),
-                    new MenuItem(() -> UtilityItems.createFishingBait(true), () -> UtilityItems.createFishingBait(false)),
-                    new MenuItem(() -> HornListener.createHorn("alarm", "Рог тревоги", NamedTextColor.RED, true),
-                            () -> HornListener.createHorn("alarm", "Рог тревоги", NamedTextColor.RED, false)),
-                    new MenuItem(() -> HornListener.createHorn("gather", "Рог сбора", NamedTextColor.GOLD, true),
-                            () -> HornListener.createHorn("gather", "Рог сбора", NamedTextColor.GOLD, false)),
-                    new MenuItem(() -> HornListener.createHorn("journey", "Рог странника", NamedTextColor.AQUA, true),
-                            () -> HornListener.createHorn("journey", "Рог странника", NamedTextColor.AQUA, false))
-        );
+        List<MenuItem> list = new ArrayList<>();
+        list.add(new MenuItem(() -> createWindCharge(true), () -> createWindCharge(false)));
+        list.add(new MenuItem(() -> createBoots(true), () -> createBoots(false)));
+        list.add(new MenuItem(() -> createWindBlade(true), () -> createWindBlade(false)));
+        list.add(new MenuItem(() -> createThunderStaff(true), () -> createThunderStaff(false)));
+        list.add(new MenuItem(() -> createSpear(true), () -> createSpear(false)));
+        list.add(new MenuItem(() -> createSkyShield(true), () -> createSkyShield(false)));
+        list.add(new MenuItem(() -> createVortexMace(true), () -> createVortexMace(false)));
+        list.add(new MenuItem(() -> createShadowWeb(true), () -> createShadowWeb(false)));
+        list.add(new MenuItem(() -> createTideStaff(true), () -> createTideStaff(false)));
+        list.add(new MenuItem(() -> createVortexScroll(true), () -> createVortexScroll(false)));
+        list.add(new MenuItem(() -> createDarkOrb(true), () -> createDarkOrb(false)));
+        list.add(new MenuItem(() -> createLifeSeed(true), () -> createLifeSeed(false)));
+        list.add(new MenuItem(() -> createGravityMace(true), () -> createGravityMace(false)));
+        list.add(new MenuItem(() -> createFateLink(true), () -> createFateLink(false)));
+        list.add(new MenuItem(() -> createWindBurst(true), () -> createWindBurst(false)));
+        list.add(new MenuItem(() -> createBottleOfWind(true), () -> createBottleOfWind(false)));
+        list.add(new MenuItem(() -> createWindPowder(true), () -> createWindPowder(false)));
+        list.add(new MenuItem(() -> createFrostOrb(true), () -> createFrostOrb(false)));
+        list.add(new MenuItem(() -> createLifeTotem(true), () -> createLifeTotem(false)));
+        list.add(new MenuItem(() -> createHunterEye(true), () -> createHunterEye(false)));
+        list.add(new MenuItem(() -> createDevourerBlade(true), () -> createDevourerBlade(false)));
+        list.add(new MenuItem(() -> createBerserkerHeart(true), () -> createBerserkerHeart(false)));
+        list.add(new MenuItem(() -> createSingularityOrb(true), () -> createSingularityOrb(false)));
+        list.add(new MenuItem(() -> createRiftSigil(true), () -> createRiftSigil(false)));
+        list.add(new MenuItem(() -> createPhoenixFeather(true), () -> createPhoenixFeather(false)));
+        list.add(new MenuItem(() -> createAuroraTotem(true), () -> createAuroraTotem(false)));
+        list.add(new MenuItem(() -> createFateLasso(true), () -> createFateLasso(false)));
+        list.add(new MenuItem(() -> createStarDash(true), () -> createStarDash(false)));
+        list.add(new MenuItem(() -> UtilityItems.createPortableCrafter(true), () -> UtilityItems.createPortableCrafter(false)));
+        list.add(new MenuItem(() -> UtilityItems.createSmithingChart(true), () -> UtilityItems.createSmithingChart(false)));
+        list.add(new MenuItem(() -> UtilityItems.createGardenSickle(true), () -> UtilityItems.createGardenSickle(false)));
+        list.add(new MenuItem(() -> UtilityItems.createMinerScanner(true), () -> UtilityItems.createMinerScanner(false)));
+        list.add(new MenuItem(() -> UtilityItems.createExperienceCrystal(true), () -> UtilityItems.createExperienceCrystal(false)));
+        list.add(new MenuItem(() -> UtilityItems.createWeatherVane(true), () -> UtilityItems.createWeatherVane(false)));
+        list.add(new MenuItem(() -> UtilityItems.createBrewingKit(true), () -> UtilityItems.createBrewingKit(false)));
+        list.add(new MenuItem(() -> UtilityItems.createCampMarker(true), () -> UtilityItems.createCampMarker(false)));
+        list.add(new MenuItem(() -> UtilityItems.createNaturalistGuide(true), () -> UtilityItems.createNaturalistGuide(false)));
+        list.add(new MenuItem(() -> UtilityItems.createFishingBait(true), () -> UtilityItems.createFishingBait(false)));
+        list.add(new MenuItem(() -> HornListener.createHorn("alarm", "Рог тревоги", NamedTextColor.RED, true),
+                () -> HornListener.createHorn("alarm", "Рог тревоги", NamedTextColor.RED, false)));
+        list.add(new MenuItem(() -> HornListener.createHorn("gather", "Рог сбора", NamedTextColor.GOLD, true),
+                () -> HornListener.createHorn("gather", "Рог сбора", NamedTextColor.GOLD, false)));
+        list.add(new MenuItem(() -> HornListener.createHorn("journey", "Рог странника", NamedTextColor.AQUA, true),
+                () -> HornListener.createHorn("journey", "Рог странника", NamedTextColor.AQUA, false)));
+        list.add(new MenuItem(() -> createMultitool(true), () -> createMultitool(false)));
+        return list;
     }
 
     private static ItemStack makeFiller() {
         ItemStack item = new ItemStack(Material.BLACK_STAINED_GLASS_PANE);
         ItemMeta meta = item.getItemMeta();
-        if (meta != null) {
-            meta.itemName(Component.text(" ").decoration(TextDecoration.ITALIC, false));
-            item.setItemMeta(meta);
-        }
+        if (meta != null) { meta.itemName(Component.text(" ").decoration(TextDecoration.ITALIC, false)); item.setItemMeta(meta); }
         return item;
     }
 
     private static void decorate(Inventory inv) {
         for (int i = 0; i < inv.getSize(); i++) inv.setItem(i, FILLER.clone());
         ItemStack border = new ItemStack(Material.CYAN_STAINED_GLASS_PANE);
-        ItemMeta borderMeta = border.getItemMeta();
-        if (borderMeta != null) {
-            borderMeta.itemName(Component.text(" ").decoration(TextDecoration.ITALIC, false));
-            border.setItemMeta(borderMeta);
-        }
+        ItemMeta bm = border.getItemMeta();
+        if (bm != null) { bm.itemName(Component.text(" ").decoration(TextDecoration.ITALIC, false)); border.setItemMeta(bm); }
         for (int slot = 0; slot < Math.min(9, inv.getSize()); slot++) inv.setItem(slot, border.clone());
-        for (int slot : List.of(9, 17, 18, 26, 27, 35, 36, 44)) {
+        for (int slot : List.of(9, 17, 18, 26, 27, 35, 36, 44, 45, 53)) {
             if (slot < inv.getSize()) inv.setItem(slot, border.clone());
         }
     }
@@ -596,15 +489,12 @@ final class AdminMenu implements Listener {
         ItemStack item = new ItemStack(mat);
         ItemMeta meta = item.getItemMeta();
         if (meta == null) return item;
-        meta.itemName(Component.text(name + (on ? " §a[ВКЛ]" : " §c[ВЫКЛ]"), NamedTextColor.WHITE)
-                .decoration(TextDecoration.ITALIC, false));
+        meta.itemName(Component.text(name + (on ? " §a[ВКЛ]" : " §c[ВЫКЛ]"), NamedTextColor.WHITE).decoration(TextDecoration.ITALIC, false));
         meta.lore(List.of(
                 Component.text("Крафт", NamedTextColor.DARK_GRAY).decoration(TextDecoration.ITALIC, false),
-                Component.text(on ? "Текущее: Включён" : "Текущее: Выключен", on ? NamedTextColor.GREEN : NamedTextColor.RED)
-                        .decoration(TextDecoration.ITALIC, false),
+                Component.text(on ? "Текущее: Включён" : "Текущее: Выключен", on ? NamedTextColor.GREEN : NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
                 Component.empty(),
-                Component.text("Клик — переключить", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
-        ));
+                Component.text("Клик — переключить", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)));
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES, ItemFlag.HIDE_ENCHANTS);
         item.setItemMeta(meta);
         return item;
@@ -615,15 +505,12 @@ final class AdminMenu implements Listener {
         ItemStack item = new ItemStack(mat);
         ItemMeta meta = item.getItemMeta();
         if (meta == null) return item;
-        meta.itemName(Component.text(name + (on ? " §a[ВКЛ]" : " §c[ВЫКЛ]"), NamedTextColor.WHITE)
-                .decoration(TextDecoration.ITALIC, false));
+        meta.itemName(Component.text(name + (on ? " §a[ВКЛ]" : " §c[ВЫКЛ]"), NamedTextColor.WHITE).decoration(TextDecoration.ITALIC, false));
         meta.lore(List.of(
                 Component.text("Зачарование", NamedTextColor.DARK_GRAY).decoration(TextDecoration.ITALIC, false),
-                Component.text(on ? "Текущее: Включено" : "Текущее: Выключено", on ? NamedTextColor.GREEN : NamedTextColor.RED)
-                        .decoration(TextDecoration.ITALIC, false),
+                Component.text(on ? "Текущее: Включено" : "Текущее: Выключено", on ? NamedTextColor.GREEN : NamedTextColor.RED).decoration(TextDecoration.ITALIC, false),
                 Component.empty(),
-                Component.text("Клик — переключить", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
-        ));
+                Component.text("Клик — переключить", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)));
         item.setItemMeta(meta);
         return item;
     }
@@ -633,8 +520,7 @@ final class AdminMenu implements Listener {
         ItemMeta meta = item.getItemMeta();
         if (meta != null) {
             meta.itemName(Component.text("← Назад", NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false));
-            meta.lore(List.of(Component.text("В главное меню", NamedTextColor.GRAY)
-                    .decoration(TextDecoration.ITALIC, false)));
+            meta.lore(List.of(Component.text("В главное меню", NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false)));
             item.setItemMeta(meta);
         }
         return item;
@@ -643,10 +529,7 @@ final class AdminMenu implements Listener {
     private ItemStack createPageButton(String name) {
         ItemStack item = new ItemStack(Material.ARROW);
         ItemMeta meta = item.getItemMeta();
-        if (meta != null) {
-            meta.itemName(Component.text(name, NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false));
-            item.setItemMeta(meta);
-        }
+        if (meta != null) { meta.itemName(Component.text(name, NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)); item.setItemMeta(meta); }
         return item;
     }
 
@@ -658,8 +541,7 @@ final class AdminMenu implements Listener {
         meta.lore(List.of(
                 Component.text(desc, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false),
                 Component.empty(),
-                Component.text("▶ " + action, NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)
-        ));
+                Component.text("▶ " + action, NamedTextColor.YELLOW).decoration(TextDecoration.ITALIC, false)));
         meta.addItemFlags(ItemFlag.HIDE_ATTRIBUTES);
         item.setItemMeta(meta);
         return item;
@@ -667,15 +549,14 @@ final class AdminMenu implements Listener {
 
     private ItemStack createWindCharge(boolean forMenu) {
         return createCustomItem(Material.WIND_CHARGE, "Бесконечный заряд ветра", NamedTextColor.AQUA,
-                "ПКМ — запускает снаряд ветра (не тратится)",
-                Map.of(), INFINITE_WIND_CHARGE_KEY, forMenu, "wind_charge");
+                "ПКМ — запускает снаряд ветра (не тратится)", Map.of(), INFINITE_WIND_CHARGE_KEY, forMenu, "wind_charge");
     }
 
     private ItemStack createBoots(boolean forMenu) {
         return createCustomItem(Material.NETHERITE_BOOTS, "Небесные ботинки", NamedTextColor.AQUA,
                 "Защита IV, падение IV, скорость души III",
-                Map.of(Enchantment.PROTECTION, 4, Enchantment.FEATHER_FALLING, 4, Enchantment.DEPTH_STRIDER, 3,
-                        Enchantment.SOUL_SPEED, 3, Enchantment.UNBREAKING, 3), null, forMenu, null);
+                Map.of(Enchantment.PROTECTION, 4, Enchantment.FEATHER_FALLING, 4, Enchantment.DEPTH_STRIDER, 3, Enchantment.SOUL_SPEED, 3, Enchantment.UNBREAKING, 3),
+                null, forMenu, null);
     }
 
     public static ItemStack createWindBlade(boolean forMenu) {
@@ -686,8 +567,7 @@ final class AdminMenu implements Listener {
 
     public static ItemStack createThunderStaff(boolean forMenu) {
         return createCustomItem(Material.STICK, "Посох Грома", NamedTextColor.YELLOW,
-                "ПКМ — вызывает молнию в точке взгляда",
-                Map.of(), THUNDER_STAFF_KEY, forMenu, "thunder_staff");
+                "ПКМ — вызывает молнию в точке взгляда", Map.of(), THUNDER_STAFF_KEY, forMenu, "thunder_staff");
     }
 
     private ItemStack createSpear(boolean forMenu) {
@@ -704,97 +584,95 @@ final class AdminMenu implements Listener {
 
     public static ItemStack createVortexMace(boolean forMenu) {
         return createCustomItem(Material.MACE, "Вихревой Молот", NamedTextColor.DARK_AQUA,
-                "При ударе с высоты 3+ блоков притягивает врагов в радиусе 5 блоков",
+                "При ударе с высоты 3+ блоков притягивает врагов",
                 Map.of(Enchantment.DENSITY, 3, Enchantment.UNBREAKING, 3), VORTEX_MACE_KEY, forMenu, null);
     }
 
     public static ItemStack createShadowWeb(boolean forMenu) {
         return createCustomItem(Material.COBWEB, "Паутина Теней", NamedTextColor.DARK_PURPLE,
-                "ПКМ — замедляет врагов (Slowness IV) и слепит на 2 сек",
+                "ПКМ — замедляет врагов (Slowness IV) и слепит",
                 Map.of(), SHADOW_WEB_KEY, forMenu, "shadow_web");
     }
 
     public static ItemStack createTideStaff(boolean forMenu) {
         return createCustomItem(Material.PRISMARINE_SHARD, "Посох Прилива", NamedTextColor.BLUE,
-                "ПКМ — волна воды отбрасывает врагов и замедляет",
-                Map.of(), TIDE_STAFF_KEY, forMenu, "tide_staff");
+                "ПКМ — волна воды отбрасывает врагов", Map.of(), TIDE_STAFF_KEY, forMenu, "tide_staff");
     }
 
     public static ItemStack createVortexScroll(boolean forMenu) {
         return createCustomItem(Material.PAPER, "Свиток Вихря", NamedTextColor.AQUA,
-                "ПКМ — телепортирует на 10 блоков вперёд (одноразовый)",
+                "ПКМ — телепортирует на 10 блоков (одноразовый)",
                 Map.of(), VORTEX_SCROLL_KEY, forMenu, "vortex_scroll");
     }
 
     public static ItemStack createDarkOrb(boolean forMenu) {
         return createCustomItem(Material.ENDER_EYE, "Сфера Тьмы", NamedTextColor.DARK_PURPLE,
-                "ПКМ — гасит источники света в радиусе 10 блоков на 5 сек",
-                Map.of(), DARK_ORB_KEY, forMenu, "dark_orb");
+                "ПКМ — гасит источники света", Map.of(), DARK_ORB_KEY, forMenu, "dark_orb");
     }
 
     public static ItemStack createLifeSeed(boolean forMenu) {
         return createCustomItem(Material.WHEAT_SEEDS, "Семя Жизни", NamedTextColor.GREEN,
-                "ПКМ по земле — мгновенно выращивает культуры (одноразовое)",
+                "ПКМ по земле — мгновенно выращивает культуры",
                 Map.of(), LIFE_SEED_KEY, forMenu, "life_seed");
     }
 
     public static ItemStack createGravityMace(boolean forMenu) {
         return createCustomItem(Material.MACE, "Гравитационный Молот", NamedTextColor.DARK_AQUA,
-                "Пассивка: ломает щиты. ПКМ: поле. ЛКМ: рывок. Shift+ПКМ: заряд; удар через 2–5 сек наносит 4–10 HP, сброс через 7 сек.",
+                "Пассивка: ломает щиты. ПКМ: поле. ЛКМ: рывок. Shift+ПКМ: заряд.",
                 Map.of(Enchantment.DENSITY, 5, Enchantment.UNBREAKING, 5), GRAVITY_MACE_KEY, forMenu, null);
     }
 
     public static ItemStack createFateLink(boolean forMenu) {
         return createCustomItem(Material.LEAD, "Нить Судьбы", NamedTextColor.LIGHT_PURPLE,
-                "ПКМ по игроку — связать на 60 сек (урон делится 50/50). Shift+ПКМ — разорвать (КД 5 мин).",
+                "ПКМ по игроку — связать на 60 сек (урон 50/50)",
                 Map.of(Enchantment.UNBREAKING, 3), FATE_LINK_KEY, forMenu, "fate_link");
     }
 
     public static ItemStack createFateLasso(boolean forMenu) {
         return createCustomItem(Material.LEAD, "Лассо связи", NamedTextColor.LIGHT_PURPLE,
-                "ПКМ по игроку — привязать его и вести за собой. Связь разрывается дальше 25 блоков.",
+                "ПКМ по игроку — привязать и вести за собой",
                 Map.of(Enchantment.UNBREAKING, 3), FATE_LASSO_KEY, forMenu, "fate_lasso");
     }
 
     public static ItemStack createWindBurst(boolean forMenu) {
         return createCustomItem(Material.BREEZE_ROD, "Порыв Ветра", NamedTextColor.AQUA,
-                "ПКМ — мгновенно телепортирует на 15 блоков вверх",
+                "ПКМ — телепорт на 15 блоков вверх",
                 Map.of(Enchantment.UNBREAKING, 3), WIND_BURST_KEY, forMenu, "wind_burst");
     }
 
     public static ItemStack createBottleOfWind(boolean forMenu) {
         return createCustomItem(Material.HONEY_BOTTLE, "Бутылёк с Ветром", NamedTextColor.AQUA,
-                "ПКМ — выпить и получить Скорость II и Прыжок II на 15 сек",
+                "ПКМ — Скорость II и Прыжок II на 15 сек",
                 Map.of(), BOTTLE_OF_WIND_KEY, forMenu, null);
     }
 
     public static ItemStack createWindPowder(boolean forMenu) {
         return createCustomItem(Material.BLAZE_POWDER, "Порох Ветра", NamedTextColor.YELLOW,
-                "ПКМ в руке при предмете в другой руке — улучшает выбранное зачарование на 1 уровень",
+                "ПКМ — улучшает зачарование на 1 уровень",
                 Map.of(), WIND_POWDER_KEY, forMenu, null);
     }
 
     public static ItemStack createFrostOrb(boolean forMenu) {
         return createCustomItem(Material.SNOWBALL, "Ледяная сфера", NamedTextColor.AQUA,
-                "ПКМ — замедляет и ослабляет врагов в радиусе 6 блоков",
+                "ПКМ — замедляет и ослабляет врагов в радиусе 6",
                 Map.of(), FROST_ORB_KEY, forMenu, "frost_orb");
     }
 
     public static ItemStack createLifeTotem(boolean forMenu) {
         return createCustomItem(Material.TOTEM_OF_UNDYING, "Тотем жизни", NamedTextColor.GREEN,
-                "ПКМ — восстанавливает 4 сердца и даёт Регенерацию II на 5 сек",
+                "ПКМ — +4 сердца и Регенерация II",
                 Map.of(Enchantment.UNBREAKING, 3), LIFE_TOTEM_KEY, forMenu, "life_totem");
     }
 
     public static ItemStack createHunterEye(boolean forMenu) {
         return createCustomItem(Material.GLOWSTONE_DUST, "Светяшка", NamedTextColor.LIGHT_PURPLE,
-                "ПКМ — подсвечивает живых существ в радиусе 12 блоков на 10 сек",
+                "ПКМ — подсвечивает существ в радиусе 12",
                 Map.of(), HUNTER_EYE_KEY, forMenu, "hunter_eye");
     }
 
     public static ItemStack createStarDash(boolean forMenu) {
         return createCustomItem(Material.ECHO_SHARD, "Звёздный рывок", NamedTextColor.AQUA,
-                "ПКМ — рывок на безопасное место до 8 блоков вперёд (КД 30 сек)",
+                "ПКМ — рывок на безопасное место до 8 блоков",
                 Map.of(Enchantment.UNBREAKING, 3), STAR_DASH_KEY, forMenu, "star_dash");
     }
 
@@ -806,32 +684,38 @@ final class AdminMenu implements Listener {
 
     public static ItemStack createBerserkerHeart(boolean forMenu) {
         return createCustomItem(Material.HEART_OF_THE_SEA, "Сердце Берсерка", NamedTextColor.RED,
-                "ПКМ — Сила II и Скорость II на 8 сек, затем Слабость на 4 сек (КД 45 сек)",
+                "ПКМ — Сила II и Скорость II на 8 сек, затем Слабость",
                 Map.of(), BERSERKER_HEART_KEY, forMenu, null);
     }
 
     public static ItemStack createSingularityOrb(boolean forMenu) {
         return createCustomItem(Material.ECHO_SHARD, "Сфера Сингулярности", NamedTextColor.DARK_PURPLE,
-                "ПКМ — притягивает врагов к точке взгляда в радиусе 7 блоков (КД 20 сек)",
+                "ПКМ — притягивает врагов к точке взгляда",
                 Map.of(), SINGULARITY_ORB_KEY, forMenu, null);
     }
 
     public static ItemStack createRiftSigil(boolean forMenu) {
         return createCustomItem(Material.AMETHYST_SHARD, "Печать Разлома", NamedTextColor.LIGHT_PURPLE,
-                "ПКМ по игроку — телепорт за спину (до 20 блоков, КД 30 сек)",
+                "ПКМ по игроку — телепорт за спину",
                 Map.of(), RIFT_SIGIL_KEY, forMenu, null);
     }
 
     public static ItemStack createPhoenixFeather(boolean forMenu) {
         return createCustomItem(Material.FEATHER, "Перо Феникса", NamedTextColor.GOLD,
-                "ПКМ — Огнестойкость II и мгновенное лечение 2 сердца",
+                "ПКМ — Огнестойкость II и лечение 2 сердца",
                 Map.of(Enchantment.UNBREAKING, 5), PHOENIX_FEATHER_KEY, forMenu, "phoenix_feather");
     }
 
     public static ItemStack createAuroraTotem(boolean forMenu) {
         return createCustomItem(Material.TOTEM_OF_UNDYING, "Тотем Авроры", NamedTextColor.AQUA,
-                "ПКМ — снимает вредные эффекты и даёт Золотое сердце",
+                "ПКМ — снимает эффекты и даёт Золотое сердце",
                 Map.of(Enchantment.UNBREAKING, 5), AURORA_TOTEM_KEY, forMenu, "aurora_totem");
+    }
+
+    public static ItemStack createMultitool(boolean forMenu) {
+        return createCustomItem(Material.IRON_INGOT, "Мультитул", NamedTextColor.GOLD,
+                "ПКМ — сменить режим\nShift+ПКМ — использовать",
+                Map.of(), MULTITOOL_KEY, forMenu, "multitool");
     }
 
     private ItemStack createWindStepBoots(boolean forMenu) {
@@ -849,7 +733,7 @@ final class AdminMenu implements Listener {
 
     private ItemStack createSpiderHelmet(boolean forMenu) {
         return createCustomItem(Material.NETHERITE_HELMET, "Шлем Паучьего Чутья", NamedTextColor.DARK_PURPLE,
-                "При уроне: подсвечивает атакующего на 5 сек + Скорость I на 3 сек",
+                "При уроне: подсвечивает атакующего + Скорость I",
                 Map.of(Enchantment.PROTECTION, 3, Enchantment.UNBREAKING, 3), SPIDER_SENSE_KEY, forMenu, null);
     }
 
@@ -860,7 +744,7 @@ final class AdminMenu implements Listener {
         ItemMeta meta = item.getItemMeta();
         if (meta == null) return item;
         meta.itemName(Component.text(name, color).decoration(TextDecoration.ITALIC, false));
-        List<Component> lore = new java.util.ArrayList<>();
+        List<Component> lore = new ArrayList<>();
         lore.add(Component.text(desc, NamedTextColor.GRAY).decoration(TextDecoration.ITALIC, false));
         if (cooldownId != null) {
             lore.add(Component.empty());
@@ -881,39 +765,23 @@ final class AdminMenu implements Listener {
 
     private void giveItem(Player p, ItemStack item) {
         Map<Integer, ItemStack> overflow = p.getInventory().addItem(item);
-        if (overflow.isEmpty()) {
-            p.sendMessage("§aПредмет добавлен в инвентарь.");
-        } else {
-            overflow.values().forEach(overflowItem ->
-                    p.getWorld().dropItemNaturally(p.getLocation(), overflowItem));
-            p.sendMessage("§eПредмет выдан частично: свободного места не хватило.");
+        if (overflow.isEmpty()) p.sendMessage("§aПредмет добавлен.");
+        else {
+            overflow.values().forEach(i -> p.getWorld().dropItemNaturally(p.getLocation(), i));
+            p.sendMessage("§eВыдано частично.");
         }
     }
 
-    private enum MenuType {
-        MAIN,
-        ITEMS,
-        CRAFTS,
-        ENCHANTED_ITEMS,
-        ENCHANT_TOGGLES,
-        ADMIN_TOOLS
-    }
+    private enum MenuType { MAIN, ITEMS, CRAFTS, ENCHANTED_ITEMS, ENCHANT_TOGGLES, ADMIN_TOOLS }
 
     private static final class MenuHolder implements InventoryHolder {
         private final MenuType type;
         private final int page;
         private final Inventory inventory;
-
         private MenuHolder(MenuType type, int page, int size, Component title) {
-            this.type = type;
-            this.page = page;
-            this.inventory = Bukkit.createInventory(this, size, title);
+            this.type = type; this.page = page; this.inventory = Bukkit.createInventory(this, size, title);
         }
-
-        @Override
-        public @NotNull Inventory getInventory() {
-            return inventory;
-        }
+        @Override public @NotNull Inventory getInventory() { return inventory; }
     }
 
     private record MenuItem(Supplier<ItemStack> menuItem, Supplier<ItemStack> grantedItem) {}

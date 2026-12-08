@@ -3,11 +3,12 @@ version: '${version}'
 main: ru.rytiniu.RytiniuPlugin
 api-version: '26.1'
 folia-supported: true
+softdepend: [Vault, VaultUnlocked, PlaceholderAPI]
 description: Admin tools for custom server content
 commands:
   skyb:
     description: Opens the Rytiniu admin panel
-    usage: /skyb [help|reload|kits|sound|horn]
+    usage: /skyb [help|reload|kits|sound|horn|key|test|items]
   menu:
     description: Opens the server menu
     usage: /menu [edit|reload]
@@ -15,22 +16,46 @@ commands:
   ny:
     description: Controls the New Year tree event
     usage: /ny [tree set|reload|info|stats]
+  profile:
+    description: Показать профиль игрока
+    usage: /profile [игрок]
+    aliases: [prof]
+  rules:
+    description: Показать правила сервера
+    usage: /rules
+  lootbox:
+    description: Открыть меню лутбоксов (по ключам)
+    usage: /lootbox
+    aliases: [lb, keys]
+  contract:
+    description: Ежедневные контракты
+    usage: /contract
 permissions:
   rytiniu.admin:
     description: Allows access to the Rytiniu admin panel and commands
     default: op
+  rytiniu.profile:
+    description: Allows viewing your own profile
+    default: true
+  rytiniu.profile.others:
+    description: Allows viewing other players' profiles
+    default: op
+  rytiniu.rules:
+    description: Allows viewing server rules
+    default: true
+  rytiniu.lootbox:
+    description: Allows opening the lootbox key menu
+    default: true
+  rytiniu.contract:
+    description: Allows opening the daily contracts menu
+    default: true
   rytiniu.kit.donate:
-    description: Allows claiming the Rytiniu donor kit
     default: false
   rytiniu.kit.warrior:
-    description: Allows claiming the Warrior kit
     default: false
   rytiniu.kit.archer:
-    description: Allows claiming the Archer kit
     default: false
   rytiniu.kit.mage:
-    description: Allows claiming the Mage kit
     default: false
   rytiniu.kit.explorer:
-    description: Allows claiming the Explorer kit
     default: false

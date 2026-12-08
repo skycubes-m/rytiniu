@@ -1,6 +1,7 @@
 package ru.rytiniu;
 
 import io.papermc.paper.event.player.AsyncChatEvent;
+import java.io.IOException;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -30,12 +31,14 @@ import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.inventory.meta.SkullMeta;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 public final class MenuManager implements Listener, TabExecutor {
     private static final int EDITOR_SAVE_SLOT = 49;
-    private static final Material FILL_MATERIAL = Material.BLACK_STAINED_GLASS_PANE;
+    private static final Material BORDER_MATERIAL = Material.BLACK_STAINED_GLASS_PANE;
+    private static final Material FILL_MATERIAL = Material.GRAY_STAINED_GLASS_PANE;
     private static final LegacyComponentSerializer LEGACY = LegacyComponentSerializer.legacySection();
 
     private final RytiniuPlugin plugin;
@@ -105,6 +108,7 @@ public final class MenuManager implements Listener, TabExecutor {
         Inventory inventory = holder.getInventory();
         renderItems(inventory, snapshot);
         player.openInventory(inventory);
+        player.playSound(player.getLocation(), Sound.BLOCK_CHEST_OPEN, 1.0f, 1.0f);
     }
 
     private void openEditor(Player player) {
@@ -124,8 +128,13 @@ public final class MenuManager implements Listener, TabExecutor {
 
     private void renderItems(Inventory inventory, MenuData snapshot) {
         if (snapshot.fillEmpty()) {
-            ItemStack filler = namedItem(FILL_MATERIAL, " ", List.of());
-            for (int slot = 0; slot < inventory.getSize(); slot++) inventory.setItem(slot, filler);
+            ItemStack border = namedItem(BORDER_MATERIAL, " ", List.of());
+            ItemStack fill = namedItem(FILL_MATERIAL, " ", List.of());
+            int size = inventory.getSize();
+            for (int slot = 0; slot < size; slot++) {
+                boolean isBorder = slot < 9 || slot >= size - 9 || slot % 9 == 0 || slot % 9 == 8;
+                inventory.setItem(slot, isBorder ? border : fill);
+            }
         }
         for (Map.Entry<Integer, MenuButton> entry : snapshot.items().entrySet()) {
             if (entry.getKey() < inventory.getSize()) {
@@ -137,20 +146,24 @@ public final class MenuManager implements Listener, TabExecutor {
     private ItemStack createButtonItem(MenuButton button) {
         ItemStack item = new ItemStack(button.material());
         ItemMeta meta = item.getItemMeta();
-        meta.itemName(legacy(button.name()));
-        List<Component> lore = new ArrayList<>();
-        for (String line : button.lore().split("\n", -1)) lore.add(legacy(line));
-        if (!lore.isEmpty()) meta.lore(lore);
-        item.setItemMeta(meta);
+        if (meta != null) {
+            meta.itemName(legacy(button.name()));
+            List<Component> lore = new ArrayList<>();
+            for (String line : button.lore().split("\n", -1)) lore.add(legacy(line));
+            if (!lore.isEmpty()) meta.lore(lore);
+            item.setItemMeta(meta);
+        }
         return item;
     }
 
     private ItemStack namedItem(Material material, String name, List<String> lore) {
         ItemStack item = new ItemStack(material);
         ItemMeta meta = item.getItemMeta();
-        meta.itemName(legacy(name));
-        if (!lore.isEmpty()) meta.lore(lore.stream().map(MenuManager::legacy).toList());
-        item.setItemMeta(meta);
+        if (meta != null) {
+            meta.itemName(legacy(name));
+            if (!lore.isEmpty()) meta.lore(lore.stream().map(MenuManager::legacy).toList());
+            item.setItemMeta(meta);
+        }
         return item;
     }
 
@@ -200,6 +213,14 @@ public final class MenuManager implements Listener, TabExecutor {
         player.playSound(player.getLocation(), Sound.UI_BUTTON_CLICK, 1.0f, 1.0f);
         String command = replacePlaceholders(button.command(), player);
         if (button.closeOnClick()) player.closeInventory();
+        
+        // Обработка tellraw (для ссылок) — выполняем от консоли
+        if (command.toLowerCase().startsWith("tellraw ")) {
+            Bukkit.getGlobalRegionScheduler().run(plugin,
+                    task -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command));
+            return;
+        }
+        
         if (button.executeAsConsole()) {
             Bukkit.getGlobalRegionScheduler().run(plugin,
                     task -> Bukkit.dispatchCommand(Bukkit.getConsoleSender(), command));
@@ -456,8 +477,8 @@ public final class MenuManager implements Listener, TabExecutor {
             items = Map.copyOf(items);
         }
 
-        MenuData withItems(Map<Integer, MenuButton> updated) {
-            return new MenuData(title, size, fillEmpty, updated);
+        MenuData withItems(Map<Integer, MenuButton> items) {
+            return new MenuData(title, size, fillEmpty, items);
         }
     }
 

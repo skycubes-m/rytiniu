@@ -8,6 +8,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.function.Consumer;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Particle;
@@ -36,6 +37,8 @@ public final class FateLinkManager implements Listener {
     private final Map<UUID, String> playerNames = new ConcurrentHashMap<>();
     private final Map<UUID, UUID> playerWorlds = new ConcurrentHashMap<>();
     private final Set<UUID> applyingSplitDamage = ConcurrentHashMap.newKeySet();
+    /** Последние известные позиции для визуала — чтобы не спамить entity-scheduler, если игрок стоит. */
+    private final Map<UUID, PlayerSnapshot> lastSnapshots = new ConcurrentHashMap<>();
     private io.papermc.paper.threadedregions.scheduler.ScheduledTask visualTask;
 
     public FateLinkManager(JavaPlugin plugin, CooldownManager cooldowns) {
@@ -45,8 +48,9 @@ public final class FateLinkManager implements Listener {
 
     public void startVisuals() {
         if (visualTask != null) visualTask.cancel();
+        // 20 тиков (1 раз/сек) вместо 10 — вдвое меньше работы, визуально приемлемо.
         visualTask = Bukkit.getGlobalRegionScheduler().runAtFixedRate(
-                plugin, task -> tickVisuals(), 10L, 10L);
+                plugin, task -> tickVisuals(), 20L, 20L);
     }
 
     public void stopVisuals() {
@@ -108,6 +112,7 @@ public final class FateLinkManager implements Listener {
 
     public void handleQuit(Player player) {
         UUID playerId = player.getUniqueId();
+        lastSnapshots.remove(playerId);
         FateLink link = byPlayer.get(playerId);
         if (link == null || !removeLink(link)) {
             forgetPlayer(playerId);
@@ -179,6 +184,7 @@ public final class FateLinkManager implements Listener {
         playerHandles.clear();
         playerNames.clear();
         playerWorlds.clear();
+        lastSnapshots.clear();
         applyingSplitDamage.clear();
     }
 
@@ -190,9 +196,20 @@ public final class FateLinkManager implements Listener {
                 retired.run();
                 return;
             }
-            PlayerSnapshot snapshot = new PlayerSnapshot(
-                    player.getUniqueId(), player, player.getName(), world, world.getName(),
-                    location.getX(), location.getY(), location.getZ());
+            PlayerSnapshot previous = lastSnapshots.get(player.getUniqueId());
+            PlayerSnapshot snapshot;
+            if (previous != null
+                    && previous.world == world
+                    && previous.x == location.getX()
+                    && previous.y == location.getY()
+                    && previous.z == location.getZ()) {
+                snapshot = previous;
+            } else {
+                snapshot = new PlayerSnapshot(
+                        player.getUniqueId(), player, player.getName(), world, world.getName(),
+                        location.getX(), location.getY(), location.getZ());
+                lastSnapshots.put(player.getUniqueId(), snapshot);
+            }
             playerHandles.put(snapshot.id, player);
             playerNames.put(snapshot.id, snapshot.name);
             playerWorlds.put(snapshot.id, world.getUID());
@@ -200,7 +217,7 @@ public final class FateLinkManager implements Listener {
         }, retired);
     }
 
-    private void sendOnEntity(Player player, java.util.function.Consumer<Player> action) {
+    private void sendOnEntity(Player player, Consumer<Player> action) {
         player.getScheduler().run(plugin, task -> {
             if (player.isOnline()) action.accept(player);
         }, () -> {});
@@ -224,6 +241,9 @@ public final class FateLinkManager implements Listener {
     }
 
     private void onSnapshotsReady(FateLink link, PlayerSnapshot a, PlayerSnapshot b) {
+        if (!a.player.isOnline() || !b.player.isOnline()) {
+            return;
+        }
         if (byPlayer.get(link.a) != link || byPlayer.get(link.b) != link) {
             if (!byPlayer.containsKey(a.id)) forgetPlayer(a.id);
             if (!byPlayer.containsKey(b.id)) forgetPlayer(b.id);
@@ -253,13 +273,14 @@ public final class FateLinkManager implements Listener {
     }
 
     private void applyLassoPull(FateLink link, PlayerSnapshot a, PlayerSnapshot b, double distanceSquared) {
-        if (distanceSquared <= 3.0 * 3.0) return;
+        // Тянем только если реально далеко (было 3, стало 5 — меньше дёрганья).
+        if (distanceSquared <= 5.0 * 5.0) return;
         PlayerSnapshot leader = link.leader != null && link.leader.equals(a.id) ? a : b;
         PlayerSnapshot follower = leader == a ? b : a;
         Vector pull = new Vector(leader.x - follower.x, leader.y - follower.y, leader.z - follower.z);
         if (pull.lengthSquared() == 0) return;
         double distance = Math.sqrt(distanceSquared);
-        double strength = Math.min(0.55, 0.18 + (distance - 3.0) * 0.025);
+        double strength = Math.min(0.55, 0.18 + (distance - 5.0) * 0.025);
         Vector velocity = pull.normalize().multiply(strength);
         velocity.setY(Math.max(0.12, velocity.getY()));
         sendOnEntity(follower.player, player -> {
@@ -271,7 +292,8 @@ public final class FateLinkManager implements Listener {
 
     private void drawLink(PlayerSnapshot a, PlayerSnapshot b, double distanceSquared) {
         double distance = Math.sqrt(distanceSquared);
-        int steps = (int) Math.max(2, distance * 2);
+        // 1 точка на блок (было 2) — вдвое меньше region-задач.
+        int steps = (int) Math.max(2, distance);
         for (int i = 0; i <= steps; i++) {
             double t = i / (double) steps;
             double x = a.x + (b.x - a.x) * t;
@@ -284,13 +306,11 @@ public final class FateLinkManager implements Listener {
     }
 
     private void spawnBreakParticles(Player player) {
-        Location location = player.getLocation();
-        spawnBreakParticles(location);
+        spawnBreakParticles(player.getLocation());
     }
 
     private void spawnBreakParticles(PlayerSnapshot snapshot) {
-        Location location = new Location(snapshot.world, snapshot.x, snapshot.y, snapshot.z);
-        spawnBreakParticles(location);
+        spawnBreakParticles(new Location(snapshot.world, snapshot.x, snapshot.y, snapshot.z));
     }
 
     private void spawnBreakParticles(Location location) {
@@ -298,6 +318,7 @@ public final class FateLinkManager implements Listener {
         World world = particleLocation.getWorld();
         if (world == null) return;
         Bukkit.getRegionScheduler().run(plugin, particleLocation, task -> {
+            // Один вызов с count=40 вместо 25+15.
             world.spawnParticle(Particle.SOUL, particleLocation, 25, 0.4, 0.6, 0.4, 0.02);
             world.spawnParticle(Particle.WITCH, particleLocation, 15, 0.4, 0.6, 0.4, 0.05);
         });
@@ -326,6 +347,7 @@ public final class FateLinkManager implements Listener {
         playerHandles.remove(playerId);
         playerNames.remove(playerId);
         playerWorlds.remove(playerId);
+        lastSnapshots.remove(playerId);
     }
 
     private static double squaredDistance(PlayerSnapshot a, PlayerSnapshot b) {

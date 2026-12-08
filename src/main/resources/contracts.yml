@@ -1,0 +1,390 @@
+# Ежедневные контракты.
+# Каждый контракт имеет:
+#   type      — тип задания (см. ниже)
+#   target    — сколько нужно (число)
+#   extra     — доп. параметр (например, материал, моб, предмет)
+#   name      — отображаемое имя
+#   icon      — иконка в меню (Material)
+#   category  — категория (farming, mining, combat, crafting, fishing, misc)
+#   weight    — вес в пуле (чем больше, тем чаще выпадает)
+#   rewards   — список наград (см. ниже)
+#
+# Типы заданий:
+#   break_block    — сломать N блоков (extra = Material или тег, например "#LOGS")
+#   place_block    — поставить N блоков (extra = Material)
+#   kill_mob       — убить N мобов (extra = EntityType или "ANY")
+#   kill_player    — убить N игроков
+#   craft_item     — скрафтить N предметов (extra = Material)
+#   smelt_item     — переплавить N предметов (extra = Material)
+#   collect_item   — собрать N предметов (extra = Material, любой источник)
+#   fish           — поймать N рыб
+#   breed          — развести N животных
+#   tame           — приручить N животных
+#   shear          — постричь N овец
+#   plant          — посадить N семян (extra = Material)
+#   harvest        — собрать N культур (extra = Material)
+#   eat            — съесть N предметов (extra = Material)
+#   drink          — выпить N зелий
+#   enchant        — зачаровать N предметов
+#   trade          — совершить N сделок с жителями
+#   move           — пройти N блоков
+#   jump           — прыгнуть N раз
+#   sprint         — пробежать N блоков
+#   sneak          — просидеть в присяде N тиков
+#   damage_deal    — нанести N урона
+#   damage_take    — получить N урона
+#   open_lootbox   — открыть N лутбоксов
+#   use_item       — использовать N кастомных предметов (extra = ITEM_ID_KEY)
+#
+# Награды (rewards):
+#   - type: item       material, amount-min, amount-max, chance
+#   - type: key        box, rarity, amount
+#   - type: lootbox    box, amount
+#   - type: coins      amount
+#   - type: command    command (выполняется от консоли, %player% — ник)
+#   - type: xp         amount
+#   - type: exp-levels amount
+#
+# Дневной лимит: max-contracts-per-day (сколько контрактов можно взять за день).
+# Пул: contracts пул, из которого выдаются max-contracts-per-day случайных.
+
+settings:
+  max-contracts-per-day: 3
+  daily-reset-hour: 0          # 0 = в полночь по Москве
+  rewards-on-claim: true       # выдавать награды при клике (иначе — при завершении)
+  announce-completion: true    # писать в чат о завершении
+
+contracts:
+  # --- Farming ---
+  oak_logs_256:
+    name: "Лесоруб"
+    type: break_block
+    extra: "#LOGS"
+    target: 256
+    icon: OAK_LOG
+    category: farming
+    weight: 10
+    rewards:
+      - type: key
+        box: sky
+        rarity: COMMON
+        amount: 1
+      - type: item
+        material: DIAMOND
+        amount-min: 1
+        amount-max: 3
+        chance: 50
+  wheat_64:
+    name: "Жнец"
+    type: harvest
+    extra: WHEAT
+    target: 64
+    icon: WHEAT
+    category: farming
+    weight: 10
+    rewards:
+      - type: key
+        box: sky
+        rarity: COMMON
+        amount: 1
+  carrot_128:
+    name: "Морковный магнат"
+    type: harvest
+    extra: CARROTS
+    target: 128
+    icon: CARROT
+    category: farming
+    weight: 8
+    rewards:
+      - type: key
+        box: sky
+        rarity: UNCOMMON
+        amount: 1
+  plant_32:
+    name: "Садовод"
+    type: plant
+    extra: WHEAT_SEEDS
+    target: 32
+    icon: WHEAT_SEEDS
+    category: farming
+    weight: 8
+    rewards:
+      - type: item
+        material: BONE_MEAL
+        amount-min: 8
+        amount-max: 16
+        chance: 100
+  breed_10:
+    name: "Фермер-селекционер"
+    type: breed
+    target: 10
+    icon: COW_SPAWN_EGG
+    category: farming
+    weight: 5
+    rewards:
+      - type: key
+        box: sky
+        rarity: UNCOMMON
+        amount: 1
+
+  # --- Mining ---
+  stone_512:
+    name: "Камнедробитель"
+    type: break_block
+    extra: STONE
+    target: 512
+    icon: STONE
+    category: mining
+    weight: 10
+    rewards:
+      - type: key
+        box: dark
+        rarity: COMMON
+        amount: 1
+  iron_ore_64:
+    name: "Рудокоп"
+    type: break_block
+    extra: IRON_ORE
+    target: 64
+    icon: IRON_ORE
+    category: mining
+    weight: 8
+    rewards:
+      - type: key
+        box: dark
+        rarity: UNCOMMON
+        amount: 1
+  diamond_ore_8:
+    name: "Охотник за алмазами"
+    type: break_block
+    extra: DIAMOND_ORE
+    target: 8
+    icon: DIAMOND_ORE
+    category: mining
+    weight: 4
+    rewards:
+      - type: key
+        box: dark
+        rarity: RARE
+        amount: 1
+  smelt_iron_32:
+    name: "Плавильщик"
+    type: smelt_item
+    extra: IRON_INGOT
+    target: 32
+    icon: FURNACE
+    category: mining
+    weight: 6
+    rewards:
+      - type: item
+        material: IRON_INGOT
+        amount-min: 8
+        amount-max: 16
+        chance: 100
+
+  # --- Combat ---
+  zombie_50:
+    name: "Истребитель зомби"
+    type: kill_mob
+    extra: ZOMBIE
+    target: 50
+    icon: ROTTEN_FLESH
+    category: combat
+    weight: 10
+    rewards:
+      - type: key
+        box: dark
+        rarity: COMMON
+        amount: 1
+  skeleton_30:
+    name: "Костолом"
+    type: kill_mob
+    extra: SKELETON
+    target: 30
+    icon: BONE
+    category: combat
+    weight: 8
+    rewards:
+      - type: key
+        box: dark
+        rarity: UNCOMMON
+        amount: 1
+  creeper_20:
+    name: "Сапёр"
+    type: kill_mob
+    extra: CREEPER
+    target: 20
+    icon: GUNPOWDER
+    category: combat
+    weight: 6
+    rewards:
+      - type: key
+        box: dark
+        rarity: RARE
+        amount: 1
+  any_mobs_100:
+    name: "Гроза мобов"
+    type: kill_mob
+    extra: ANY
+    target: 100
+    icon: DIAMOND_SWORD
+    category: combat
+    weight: 8
+    rewards:
+      - type: key
+        box: dark
+        rarity: UNCOMMON
+        amount: 1
+  damage_deal_200:
+    name: "Берсерк"
+    type: damage_deal
+    target: 200
+    icon: IRON_SWORD
+    category: combat
+    weight: 5
+    rewards:
+      - type: key
+        box: dark
+        rarity: RARE
+        amount: 1
+  damage_take_100:
+    name: "Живучий"
+    type: damage_take
+    target: 100
+    icon: SHIELD
+    category: combat
+    weight: 4
+    rewards:
+      - type: key
+        box: dark
+        rarity: UNCOMMON
+        amount: 1
+
+  # --- Crafting ---
+  craft_sticks_64:
+    name: "Палочный мастер"
+    type: craft_item
+    extra: STICK
+    target: 64
+    icon: STICK
+    category: crafting
+    weight: 8
+    rewards:
+      - type: key
+        box: sky
+        rarity: COMMON
+        amount: 1
+  craft_torches_32:
+    name: "Светоч"
+    type: craft_item
+    extra: TORCH
+    target: 32
+    icon: TORCH
+    category: crafting
+    weight: 8
+    rewards:
+      - type: key
+        box: sky
+        rarity: COMMON
+        amount: 1
+  enchant_5:
+    name: "Зачарователь"
+    type: enchant
+    target: 5
+    icon: ENCHANTING_TABLE
+    category: crafting
+    weight: 6
+    rewards:
+      - type: key
+        box: dark
+        rarity: UNCOMMON
+        amount: 1
+
+  # --- Fishing ---
+  fish_50:
+    name: "Рыбак"
+    type: fish
+    target: 50
+    icon: FISHING_ROD
+    category: fishing
+    weight: 10
+    rewards:
+      - type: key
+        box: sky
+        rarity: UNCOMMON
+        amount: 1
+  fish_100:
+    name: "Мастер-рыбак"
+    type: fish
+    target: 100
+    icon: TROPICAL_FISH
+    category: fishing
+    weight: 5
+    rewards:
+      - type: key
+        box: sky
+        rarity: RARE
+        amount: 1
+
+  # --- Misc ---
+  move_1000:
+    name: "Путешественник"
+    type: move
+    target: 1000
+    icon: COMPASS
+    category: misc
+    weight: 8
+    rewards:
+      - type: key
+        box: sky
+        rarity: COMMON
+        amount: 1
+  jump_100:
+    name: "Прыгун"
+    type: jump
+    target: 100
+    icon: RABBIT_FOOT
+    category: misc
+    weight: 6
+    rewards:
+      - type: key
+        box: sky
+        rarity: COMMON
+        amount: 1
+  open_lootbox_3:
+    name: "Лудоман"
+    type: open_lootbox
+    target: 3
+    icon: CHEST
+    category: misc
+    weight: 5
+    rewards:
+      - type: key
+        box: dark
+        rarity: RARE
+        amount: 1
+  eat_16:
+    name: "Гурман"
+    type: eat
+    extra: COOKED_BEEF
+    target: 16
+    icon: COOKED_BEEF
+    category: misc
+    weight: 6
+    rewards:
+      - type: key
+        box: sky
+        rarity: COMMON
+        amount: 1
+  trade_10:
+    name: "Торговец"
+    type: trade
+    target: 10
+    icon: EMERALD
+    category: misc
+    weight: 6
+    rewards:
+      - type: key
+        box: sky
+        rarity: UNCOMMON
+        amount: 1
